@@ -23,4 +23,6 @@
     <string name="shortcut_voice_note_long">Hızlı Sesli Not Kaydet</string>
     <string name="shortcut_new_task_short">Yeni Görev</string>
     <string name="shortcut_new_task_long">Takvimli Görev Ekle</string>
+    <string name="accessibility_service_label">NetNot Sessiz Ekran Yakalama</string>
+    <string name="accessibility_service_description">NetNot Hızlı Yakala açıldığında ek onay diyaloğu göstermeden tek seferde anlık tam ekran görüntüsü almak için kullanılır. Tuş yakalama yapmaz.</string>
 </resources>

@@ -83,6 +83,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.capture.NetNotAccessibilityService
 import com.example.capture.ScreenCaptureService
 import com.example.model.AppThemeMode
 import com.example.model.PERSONAL_SPACE_ID
@@ -134,11 +135,30 @@ fun NetNotApp(viewModel: NetNotViewModel) {
     }
 
     val requestSystemScreenshot: () -> Unit = {
-        val mgr = context.getSystemService(MediaProjectionManager::class.java)
-        if (mgr != null) {
-            screenCaptureLauncher.launch(mgr.createScreenCaptureIntent())
+        if (NetNotAccessibilityService.isRunning()) {
+            coroutineScope.launch {
+                val (bmp, _) = NetNotAccessibilityService.captureSilentScreenshotSuspend()
+                if (bmp != null) {
+                    val savedFile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        AttachmentImageHelper.saveBitmap(context, bmp)
+                    }
+                    viewModel.openScreenshotAnnotator(savedFile)
+                } else {
+                    val captureIntent = ScreenCaptureService.createFullScreenCaptureIntent(context)
+                    if (captureIntent != null) {
+                        screenCaptureLauncher.launch(captureIntent)
+                    } else {
+                        viewModel.openScreenshotAnnotator(null)
+                    }
+                }
+            }
         } else {
-            viewModel.openScreenshotAnnotator(null)
+            val captureIntent = ScreenCaptureService.createFullScreenCaptureIntent(context)
+            if (captureIntent != null) {
+                screenCaptureLauncher.launch(captureIntent)
+            } else {
+                viewModel.openScreenshotAnnotator(null)
+            }
         }
     }
 

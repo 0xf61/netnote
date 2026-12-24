@@ -14,6 +14,7 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
 import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
@@ -43,6 +44,15 @@ class ScreenCaptureService : Service() {
 
         private val _capturedFileFlow = MutableSharedFlow<String>(extraBufferCapacity = 1)
         val capturedFileFlow: SharedFlow<String> = _capturedFileFlow.asSharedFlow()
+
+        fun createFullScreenCaptureIntent(context: Context): Intent? {
+            val mgr = context.getSystemService(MediaProjectionManager::class.java) ?: return null
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                mgr.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+            } else {
+                mgr.createScreenCaptureIntent()
+            }
+        }
 
         fun startCapture(context: Context, resultCode: Int, data: Intent) {
             val intent = Intent(context, ScreenCaptureService::class.java).apply {

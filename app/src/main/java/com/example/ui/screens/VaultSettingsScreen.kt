@@ -79,6 +79,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.example.ai.LocalAiModelRuntime
 import com.example.ai.ModelDownloadStatus
 import com.example.assist.DigitalAssistantHelper
+import com.example.capture.NetNotAccessibilityService
 import com.example.capture.SourceAppResolver
 import com.example.data.local.NetNotSettings
 import com.example.model.AppThemeMode
@@ -128,6 +129,7 @@ fun VaultSettingsScreen(
     var aliasDraft by remember(settings.deviceAlias) { mutableStateOf(settings.deviceAlias) }
     var hasUsageAccess by remember { mutableStateOf(SourceAppResolver.hasUsageStatsPermission(context)) }
     var isDefaultAssistant by remember { mutableStateOf(DigitalAssistantHelper.isDefaultDigitalAssistant(context)) }
+    var hasSilentAccessibility by remember { mutableStateOf(NetNotAccessibilityService.isServiceEnabled(context)) }
     var hasMicPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -174,6 +176,7 @@ fun VaultSettingsScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasUsageAccess = SourceAppResolver.hasUsageStatsPermission(context)
                 isDefaultAssistant = DigitalAssistantHelper.isDefaultDigitalAssistant(context)
+                hasSilentAccessibility = NetNotAccessibilityService.isServiceEnabled(context)
                 hasMicPermission = ContextCompat.checkSelfPermission(
                     context,
                     Manifest.permission.RECORD_AUDIO
@@ -538,6 +541,21 @@ fun VaultSettingsScreen(
                     actionLabel = if (isDefaultAssistant) "Açık" else "Ata",
                     testTag = "status_digital_assistant",
                     onClick = { DigitalAssistantHelper.openAssistantSettings(context) }
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                PermissionStatusRow(
+                    title = "Sessiz Ekran Yakalama (Erişilebilirlik)",
+                    subtitle = if (hasSilentAccessibility) {
+                        "Diyalogsuz anlık tam ekran SS aktif (tuş yakalama kapalı)"
+                    } else {
+                        "Her seferinde ekran paylaşım diyaloğu çıkmadan sessiz SS almak için açın"
+                    },
+                    isGranted = hasSilentAccessibility,
+                    actionLabel = if (hasSilentAccessibility) "Açık" else "Aç",
+                    testTag = "btn_accessibility_screenshot_settings",
+                    onClick = { NetNotAccessibilityService.openAccessibilitySettings(context) }
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))

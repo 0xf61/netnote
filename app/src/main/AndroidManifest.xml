@@ -137,6 +137,20 @@
             android:name=".sync.LanServerForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Silent 1-Tap Full-Screen Screenshot Service (Screenshot-Only, NO Key Filtering) -->
+        <service
+            android:name=".capture.NetNotAccessibilityService"
+            android:exported="false"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/netnot_accessibility_config" />
+        </service>
     </application>
 
 </manifest>

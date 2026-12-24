@@ -96,6 +96,7 @@ import com.example.ai.StructuredAiPipeline
 import com.example.ai.VisualAiAnalysis
 import com.example.assist.AssistCaptureBridge
 import com.example.audio.VoiceCaptureManager
+import com.example.capture.NetNotAccessibilityService
 import com.example.capture.ScreenCaptureService
 import com.example.capture.SourceAppInfo
 import com.example.capture.SourceAppResolver
@@ -114,6 +115,7 @@ import com.example.ui.screens.ScreenshotAnnotatorScreen
 import com.example.ui.theme.NetNotTheme
 import com.example.widget.NetNotWidgetProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -331,15 +333,62 @@ class QuickCaptureActivity : ComponentActivity() {
                 }
             }
 
-            val requestSystemScreenshot: () -> Unit = {
+            val triggerSilentOrProjectionCapture: (Boolean) -> Unit = { fromAutoLaunch ->
                 if (sourceApp == null) {
-                    sourceApp = SourceAppResolver.detectForegroundApp(this, intent)
+                    sourceApp = SourceAppResolver.detectForegroundApp(this, latestLaunchIntent ?: intent)
+                        ?: NetNotAccessibilityService.lastForegroundPackage?.let { pkg ->
+                            SourceAppResolver.resolvePackage(this, pkg)
+                        }
                 }
-                val mgr = getSystemService(MediaProjectionManager::class.java)
-                if (mgr != null) {
-                    screenCaptureLauncher.launch(mgr.createScreenCaptureIntent())
-                } else {
-                    showAnnotator = true
+                if (NetNotAccessibilityService.isRunning()) {
+                    scope.launch {
+                        // Hide overlay window briefly (~110ms) so underlying app screen is captured cleanly
+                        isCapturingScreen = true
+                        delay(110L)
+                        val (bmp, err) = NetNotAccessibilityService.captureSilentScreenshotSuspend()
+                        if (bmp != null) {
+                            val savedFile = withContext(Dispatchers.IO) {
+                                AttachmentImageHelper.saveBitmap(this@QuickCaptureActivity, bmp)
+                            }
+                            capturedFileName = savedFile
+                            capturedBitmap = bmp
+                            screenshotErrorMessage = null
+                            isCapturingScreen = false
+                        } else {
+                            isCapturingScreen = false
+                            if (!fromAutoLaunch) {
+                                val captureIntent = ScreenCaptureService.createFullScreenCaptureIntent(this@QuickCaptureActivity)
+                                if (captureIntent != null) {
+                                    screenCaptureLauncher.launch(captureIntent)
+                                } else {
+                                    screenshotErrorMessage = err
+                                    showAnnotator = true
+                                }
+                            } else if (!err.isNullOrBlank()) {
+                                screenshotErrorMessage = err
+                            }
+                        }
+                    }
+                } else if (!fromAutoLaunch) {
+                    val captureIntent = ScreenCaptureService.createFullScreenCaptureIntent(this)
+                    if (captureIntent != null) {
+                        screenCaptureLauncher.launch(captureIntent)
+                    } else {
+                        showAnnotator = true
+                    }
+                }
+            }
+
+            val requestSystemScreenshot: () -> Unit = {
+                triggerSilentOrProjectionCapture(false)
+            }
+
+            // When AccessibilityService is enabled, silently capture the underlying screen on open with ZERO dialogs
+            LaunchedEffect(assistLaunchNonce, activeSessionId) {
+                if (sharedImageUri != null || sharedPlainText != null || openDirectMarkup) return@LaunchedEffect
+                if (capturedBitmap != null) return@LaunchedEffect
+                if (NetNotAccessibilityService.isRunning()) {
+                    triggerSilentOrProjectionCapture(true)
                 }
             }
 
