@@ -1,0 +1,1314 @@
+package com.example.sync
+
+/**
+ * Self-contained minimal Notesnook-style E2E LAN Web UI served directly from the Android device.
+ *
+ * Security & Compatibility:
+ * - Zero plaintext ever leaves the browser tab.
+ * - Uses native Web Crypto API (`crypto.subtle`) on Secure Contexts (HTTPS / localhost).
+ * - Automatically falls back to a cryptographically exact pure-JS PBKDF2-HMAC-SHA256 (100k iter)
+ *   + AES-256-GCM (NIST SP 800-38D) engine on plain `http://192.168.x.x:8473` LAN URLs where
+ *   browsers disable `window.crypto.subtle`.
+ */
+object LanWebUiTemplate {
+    fun buildHtml(deviceAlias: String, vaultFingerprint: String): String {
+        val safeAlias = deviceAlias.replace("<", "").replace(">", "").replace("\"", "")
+        val safeFp = vaultFingerprint.replace("<", "").replace(">", "").replace("\"", "")
+        return """<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetNot</title>
+<style>
+  :root {
+    --bg: #0a0a0c;
+    --sidebar: #111114;
+    --list: #131317;
+    --surface: #18181d;
+    --hover: #1e1e24;
+    --active: #25252d;
+    --border: #222229;
+    --ink: #f4f4f6;
+    --muted: #8e8e98;
+    --dim: #5a5a64;
+    --accent: #ff6611;
+    --green: #22c97a;
+    --lilac: #df7ae6;
+    --danger: #e5484d;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--ink); overflow: hidden; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .hidden { display: none !important; }
+
+  /* ===== Unlock View ===== */
+  .unlock-wrap {
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .unlock-card {
+    width: 100%;
+    max-width: 400px;
+    background: var(--sidebar);
+    border-radius: 22px;
+    padding: 28px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .unlock-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .dot.ok { background: var(--green); }
+  .dot.warn { background: var(--accent); }
+  .alias-pill {
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--surface);
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  .unlock-sub {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.45;
+  }
+  .phrase-input {
+    width: 100%;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid transparent;
+    border-radius: 14px;
+    padding: 13px 14px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    resize: none;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .phrase-input:focus { border-color: var(--accent); }
+  .btn-primary {
+    width: 100%;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 14px;
+    padding: 12px 16px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+  .btn-primary:hover { opacity: 0.92; }
+  .btn-primary:disabled { opacity: 0.5; cursor: wait; }
+  .status-line {
+    font-size: 12.5px;
+    color: var(--muted);
+    min-height: 18px;
+  }
+  .status-line.err { color: var(--danger); }
+  .status-line.ok { color: var(--green); }
+
+  /* ===== Workspace (Simple Notesnook 3-Pane) ===== */
+  .app {
+    display: flex;
+    height: 100vh;
+    width: 100vw;
+    overflow: hidden;
+  }
+
+  /* Left Sidebar */
+  .sidebar {
+    width: 215px;
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 14px 10px;
+    flex-shrink: 0;
+  }
+  .side-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px 14px;
+  }
+  .icon-btn {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .icon-btn:hover { background: var(--hover); color: var(--ink); }
+  .icon-btn.active { color: var(--accent); background: rgba(255, 102, 17, 0.12); }
+  .icon-btn.danger:hover { color: var(--danger); background: rgba(229, 72, 77, 0.12); }
+
+  .nav-list { display: flex; flex-direction: column; gap: 2px; }
+  .nav-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-radius: 10px;
+    color: var(--muted);
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+    border: none;
+    background: transparent;
+    width: 100%;
+    text-align: left;
+    transition: background 0.12s, color 0.12s;
+  }
+  .nav-item:hover { background: var(--hover); color: var(--ink); }
+  .nav-item.active { background: var(--active); color: var(--ink); }
+  .nav-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .nav-left span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nav-count { font-size: 11.5px; color: var(--dim); }
+
+  .side-section {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--dim);
+    padding: 16px 10px 6px;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+  }
+  .tags-scroll {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .tag-nav.active { color: var(--lilac); background: rgba(223, 122, 230, 0.1); }
+  .side-foot {
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 8px;
+    padding-right: 4px;
+    font-size: 12px;
+    color: var(--dim);
+  }
+
+  /* Middle Note List */
+  .list-pane {
+    width: 295px;
+    background: var(--list);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+  .list-head {
+    padding: 12px 12px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .search-box {
+    flex: 1;
+    background: var(--surface);
+    color: var(--ink);
+    border: none;
+    border-radius: 10px;
+    padding: 8px 11px;
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+  }
+  .search-box::placeholder { color: var(--dim); }
+  .btn-new {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .btn-new:hover { opacity: 0.9; }
+  .notes-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .note-row {
+    padding: 11px 12px;
+    border-radius: 12px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-left: 2.5px solid transparent;
+    transition: background 0.12s;
+  }
+  .note-row:hover { background: var(--hover); }
+  .note-row.active {
+    background: var(--active);
+    border-left-color: var(--accent);
+  }
+  .note-row-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .note-row-title.done { text-decoration: line-through; color: var(--muted); }
+  .note-row-preview {
+    font-size: 12.5px;
+    color: var(--muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.4;
+  }
+  .note-row-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--dim);
+    margin-top: 2px;
+  }
+  .note-row-tag { color: var(--lilac); }
+  .empty-list {
+    padding: 36px 16px;
+    text-align: center;
+    color: var(--dim);
+    font-size: 13px;
+  }
+
+  /* Right Editor Pane */
+  .editor-pane {
+    flex: 1;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .editor-top {
+    height: 52px;
+    padding: 0 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .editor-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .type-pill {
+    background: var(--surface);
+    color: var(--muted);
+    border: none;
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+  }
+  .type-pill:hover { color: var(--ink); background: var(--hover); }
+  .type-pill.task { color: var(--accent); background: rgba(255, 102, 17, 0.14); }
+  .save-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .editor-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 32px 24px 64px;
+    display: flex;
+    justify-content: center;
+  }
+  .editor-inner {
+    width: 100%;
+    max-width: 720px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .title-input {
+    width: 100%;
+    background: transparent;
+    border: none;
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    outline: none;
+  }
+  .title-input::placeholder { color: var(--dim); }
+
+  /* Minimal Inline Tags Row */
+  .tags-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .tag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--lilac);
+    background: rgba(223, 122, 230, 0.1);
+    padding: 3px 9px;
+    border-radius: 999px;
+  }
+  .tag-chip button {
+    background: none;
+    border: none;
+    color: var(--lilac);
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+    opacity: 0.7;
+  }
+  .tag-chip button:hover { opacity: 1; }
+  .tag-add-input {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 12.5px;
+    outline: none;
+    min-width: 90px;
+    padding: 3px 4px;
+  }
+  .tag-add-input::placeholder { color: var(--dim); }
+
+  .body-input {
+    width: 100%;
+    flex: 1;
+    min-height: 58vh;
+    background: transparent;
+    border: none;
+    color: #e4e4ea;
+    font-family: inherit;
+    font-size: 15.5px;
+    line-height: 1.72;
+    outline: none;
+    resize: none;
+  }
+  .body-input::placeholder { color: var(--dim); }
+
+  .mobile-only { display: none; }
+
+  @media (max-width: 860px) {
+    .sidebar { display: none; }
+    .list-pane { width: 250px; }
+  }
+  @media (max-width: 640px) {
+    .mobile-only { display: inline-flex; }
+    .list-pane { width: 100vw; }
+    .editor-pane { width: 100vw; }
+    .app.mobile-editing .list-pane { display: none; }
+    .app:not(.mobile-editing) .editor-pane { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="unlock-wrap" id="unlockCard">
+  <div class="unlock-card">
+    <div class="unlock-head">
+      <div class="brand"><span class="dot"></span>NetNot</div>
+      <span class="alias-pill">$safeAlias</span>
+    </div>
+    <p class="unlock-sub">Notlarını bu tarayıcıda çözmek için 12 kelimelik anahtarını gir.</p>
+    <textarea id="phraseInput" class="phrase-input" rows="3" placeholder="12 kelime..." onkeydown="if(event.key==='Enter'){event.preventDefault();unlockVault();}"></textarea>
+    <button class="btn-primary" id="unlockBtn" onclick="unlockVault()">Kilidi Aç</button>
+    <div class="status-line" id="unlockStatus"></div>
+  </div>
+</div>
+
+<div class="app hidden" id="vaultArea">
+  <aside class="sidebar">
+    <div class="side-top">
+      <div class="brand"><span class="dot ok" id="statusDot"></span>NetNot</div>
+      <button class="icon-btn" title="Yenile" onclick="refreshBlobs()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+      </button>
+    </div>
+
+    <div class="nav-list">
+      <button class="nav-item active" id="nav-all" onclick="setFilter('ALL', null)">
+        <span class="nav-left">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          <span>Notlar</span>
+        </span>
+        <span class="nav-count" id="countAll">0</span>
+      </button>
+      <button class="nav-item" id="nav-pinned" onclick="setFilter('PINNED', null)">
+        <span class="nav-left">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+          <span>Sabitli</span>
+        </span>
+        <span class="nav-count" id="countPinned">0</span>
+      </button>
+      <button class="nav-item" id="nav-tasks" onclick="setFilter('TASK', null)">
+        <span class="nav-left">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span>Görevler</span>
+        </span>
+        <span class="nav-count" id="countTasks">0</span>
+      </button>
+    </div>
+
+    <div class="side-section">Etiketler</div>
+    <div class="tags-scroll" id="sidebarTags"></div>
+
+    <div class="side-foot">
+      <span>$safeAlias</span>
+      <button class="icon-btn" title="Kilitle" onclick="location.reload()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <section class="list-pane">
+    <div class="list-head">
+      <input type="text" class="search-box" id="searchInput" placeholder="Ara..." oninput="renderNotes()">
+      <button class="btn-new" title="Yeni Not" onclick="createNewNote()">+</button>
+    </div>
+    <div class="notes-scroll" id="notesList"></div>
+  </section>
+
+  <main class="editor-pane">
+    <div class="editor-top">
+      <div class="editor-tools">
+        <button class="icon-btn mobile-only" title="Geri" onclick="closeMobileEditor()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <button class="type-pill" id="typeToggleBtn" onclick="toggleEditorType()">Not</button>
+        <button class="icon-btn" id="pinBtn" title="Sabitle" onclick="toggleEditorPin()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+        </button>
+        <button class="icon-btn danger hidden" id="deleteBtn" title="Sil" onclick="deleteEditingItem()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+        </button>
+      </div>
+      <div class="save-pill">
+        <span class="dot ok" id="saveDot"></span>
+        <span id="autoSaveBadge">Hazır</span>
+      </div>
+    </div>
+
+    <div class="editor-scroll">
+      <div class="editor-inner">
+        <input type="text" class="title-input" id="newTitle" placeholder="Başlık" oninput="scheduleAutoSave()">
+        <div class="tags-row" id="editorTagsRow">
+          <input type="text" class="tag-add-input" id="tagAddInput" placeholder="+ Etiket" onkeydown="onTagInputKey(event)">
+        </div>
+        <textarea class="body-input" id="newContent" placeholder="Yazmaya başla..." oninput="scheduleAutoSave()"></textarea>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+window.onerror = function(msg) {
+  var el = document.getElementById("unlockStatus");
+  if (el) { el.className = "status-line err"; el.textContent = "Hata: " + msg; }
+};
+const EXPECTED_FP = "$safeFp".toUpperCase();
+const PBKDF2_SALT = "netnot-vault-e2e-v1";
+const PBKDF2_ITERATIONS = 100000;
+let useSubtle = !!(window.isSecureContext && window.crypto && window.crypto.subtle && typeof window.crypto.subtle.deriveBits === "function");
+
+let subtleKey = null;
+let rawKeyBytes = null;
+let decodedItems = [];
+let editingItemId = null;
+let editorType = "NOTE";
+let editorPinned = false;
+let editorTags = [];
+let activeFilter = "ALL";
+let activeTag = null;
+let autoSaveTimer = null;
+
+function normPhrase(s) {
+  return s.trim().toLowerCase().replace(/[^a-z]+/g, " ").trim();
+}
+function utf8Bytes(str) {
+  return new TextEncoder().encode(str);
+}
+function bytesToUtf8(bytes) {
+  return new TextDecoder().decode(bytes);
+}
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function bytesToB64(bytes) {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+function bytesToHexUpper(bytes) {
+  return Array.from(bytes).map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+function randBytes(n) {
+  const b = new Uint8Array(n);
+  if (window.crypto && window.crypto.getRandomValues) {
+    window.crypto.getRandomValues(b);
+  } else {
+    for (let i = 0; i < n; i++) b[i] = Math.floor(Math.random() * 256);
+  }
+  return b;
+}
+
+/* ===== Exact Pure-JS SHA-256 + HMAC-SHA256 + PBKDF2-HMAC-SHA256 ===== */
+const SHA_K = new Uint32Array([
+  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+  0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+  0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+]);
+const SHA_W = new Uint32Array(64);
+function sha256Compress(state, block, off) {
+  let a = state[0], b = state[1], c = state[2], d = state[3],
+      e = state[4], f = state[5], g = state[6], h = state[7];
+  for (let i = 0; i < 16; i++) {
+    const j = off + (i << 2);
+    SHA_W[i] = ((block[j] << 24) | (block[j+1] << 16) | (block[j+2] << 8) | block[j+3]) >>> 0;
+  }
+  for (let i = 16; i < 64; i++) {
+    const w15 = SHA_W[i - 15], w2 = SHA_W[i - 2];
+    const s0 = ((w15 >>> 7) | (w15 << 25)) ^ ((w15 >>> 18) | (w15 << 14)) ^ (w15 >>> 3);
+    const s1 = ((w2 >>> 17) | (w2 << 15)) ^ ((w2 >>> 19) | (w2 << 13)) ^ (w2 >>> 10);
+    SHA_W[i] = (SHA_W[i - 16] + s0 + SHA_W[i - 7] + s1) >>> 0;
+  }
+  for (let i = 0; i < 64; i++) {
+    const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+    const ch = (e & f) ^ (~e & g);
+    const t1 = (h + S1 + ch + SHA_K[i] + SHA_W[i]) >>> 0;
+    const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+    const maj = (a & b) ^ (a & c) ^ (b & c);
+    const t2 = (S0 + maj) >>> 0;
+    h = g; g = f; f = e; e = (d + t1) >>> 0;
+    d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+  }
+  state[0] = (state[0] + a) >>> 0; state[1] = (state[1] + b) >>> 0;
+  state[2] = (state[2] + c) >>> 0; state[3] = (state[3] + d) >>> 0;
+  state[4] = (state[4] + e) >>> 0; state[5] = (state[5] + f) >>> 0;
+  state[6] = (state[6] + g) >>> 0; state[7] = (state[7] + h) >>> 0;
+}
+function sha256(data) {
+  const st = new Uint32Array([
+    0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19
+  ]);
+  const len = data.length;
+  const paddedLen = ((len + 9 + 63) >> 6) << 6;
+  const buf = new Uint8Array(paddedLen);
+  buf.set(data, 0);
+  buf[len] = 0x80;
+  const hiBits = Math.floor(len / 0x20000000);
+  const loBits = (len << 3) >>> 0;
+  buf[paddedLen - 8] = (hiBits >>> 24) & 0xff; buf[paddedLen - 7] = (hiBits >>> 16) & 0xff;
+  buf[paddedLen - 6] = (hiBits >>> 8) & 0xff;  buf[paddedLen - 5] = hiBits & 0xff;
+  buf[paddedLen - 4] = (loBits >>> 24) & 0xff; buf[paddedLen - 3] = (loBits >>> 16) & 0xff;
+  buf[paddedLen - 2] = (loBits >>> 8) & 0xff;  buf[paddedLen - 1] = loBits & 0xff;
+  for (let off = 0; off < paddedLen; off += 64) sha256Compress(st, buf, off);
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 8; i++) {
+    out[i*4] = (st[i] >>> 24) & 0xff; out[i*4+1] = (st[i] >>> 16) & 0xff;
+    out[i*4+2] = (st[i] >>> 8) & 0xff; out[i*4+3] = st[i] & 0xff;
+  }
+  return out;
+}
+async function pbkdf2Sha256PureJs(passBytes, saltBytes, iterations, onProgress) {
+  let key = passBytes.length > 64 ? sha256(passBytes) : passBytes;
+  const ipad = new Uint8Array(64), opad = new Uint8Array(64);
+  for (let i = 0; i < 64; i++) {
+    const kb = i < key.length ? key[i] : 0;
+    ipad[i] = kb ^ 0x36; opad[i] = kb ^ 0x5c;
+  }
+  const initSt = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  const innerInit = new Uint32Array(initSt); sha256Compress(innerInit, ipad, 0);
+  const outerInit = new Uint32Array(initSt); sha256Compress(outerInit, opad, 0);
+
+  const msgBlock = new Uint8Array(64);
+  msgBlock[32] = 0x80; msgBlock[62] = 0x03; msgBlock[63] = 0x00;
+
+  const s1 = new Uint8Array(saltBytes.length + 4);
+  s1.set(saltBytes, 0); s1[saltBytes.length + 3] = 1;
+  const innerFull = new Uint8Array(64 + s1.length);
+  innerFull.set(ipad, 0); innerFull.set(s1, 64);
+  const h1 = sha256(innerFull);
+  const outerFull = new Uint8Array(96);
+  outerFull.set(opad, 0); outerFull.set(h1, 64);
+  let u = sha256(outerFull);
+  const dk = new Uint8Array(u);
+  const st = new Uint32Array(8);
+
+  const CHUNK = 2500;
+  await new Promise(r => setTimeout(r, 0));
+  for (let it = 1; it < iterations; it++) {
+    msgBlock.set(u, 0);
+    st.set(innerInit); sha256Compress(st, msgBlock, 0);
+    for (let i = 0; i < 8; i++) {
+      msgBlock[i*4] = (st[i] >>> 24) & 0xff; msgBlock[i*4+1] = (st[i] >>> 16) & 0xff;
+      msgBlock[i*4+2] = (st[i] >>> 8) & 0xff; msgBlock[i*4+3] = st[i] & 0xff;
+    }
+    st.set(outerInit); sha256Compress(st, msgBlock, 0);
+    for (let i = 0; i < 8; i++) {
+      const v = st[i];
+      u[i*4] = (v >>> 24) & 0xff; u[i*4+1] = (v >>> 16) & 0xff;
+      u[i*4+2] = (v >>> 8) & 0xff; u[i*4+3] = v & 0xff;
+    }
+    for (let j = 0; j < 32; j++) dk[j] ^= u[j];
+    if (it % CHUNK === 0) {
+      if (onProgress) onProgress(Math.round((it / iterations) * 100));
+      await new Promise(r => setTimeout(r, 0));
+    }
+  }
+  return dk;
+}
+
+/* ===== Exact Pure-JS AES-256 + GCM (NIST SP 800-38D) ===== */
+const AES_SBOX = new Uint8Array([
+  99,124,119,123,242,107,111,197,48,1,103,43,254,215,171,118,202,130,201,125,250,89,71,240,173,212,162,175,156,164,114,192,
+  183,253,147,38,54,63,247,204,52,165,229,241,113,216,49,21,4,199,35,195,24,150,5,154,7,18,128,226,235,39,178,117,
+  9,131,44,26,27,110,90,160,82,59,214,179,41,227,47,132,83,209,0,237,32,252,177,91,106,203,190,57,74,76,88,207,
+  208,239,170,251,67,77,51,133,69,249,2,127,80,60,159,168,81,163,64,143,146,157,56,245,188,182,218,33,16,255,243,210,
+  205,12,19,236,95,151,68,23,196,167,126,61,100,93,25,115,96,129,79,220,34,42,144,136,70,238,184,20,222,94,11,219,
+  224,50,58,10,73,6,36,92,194,211,172,98,145,149,228,121,231,200,55,109,141,213,78,169,108,86,244,234,101,122,174,8,
+  186,120,37,46,28,166,180,198,232,221,116,31,75,189,139,138,112,62,181,102,72,3,246,14,97,53,87,185,134,193,29,158,
+  225,248,152,17,105,217,142,148,155,30,135,233,206,85,40,223,140,161,137,13,191,230,66,104,65,153,45,15,176,84,187,22
+]);
+const AES_RCON = [0,1,2,4,8,16,32,64,128,27,54];
+function aes256ExpandKey(key) {
+  const rk = new Uint8Array(240);
+  rk.set(key, 0);
+  let bytes = 32, rconIdx = 1;
+  const tmp = new Uint8Array(4);
+  while (bytes < 240) {
+    for (let i = 0; i < 4; i++) tmp[i] = rk[bytes - 4 + i];
+    if (bytes % 32 === 0) {
+      const t = tmp[0];
+      tmp[0] = AES_SBOX[tmp[1]] ^ AES_RCON[rconIdx++];
+      tmp[1] = AES_SBOX[tmp[2]]; tmp[2] = AES_SBOX[tmp[3]]; tmp[3] = AES_SBOX[t];
+    } else if (bytes % 32 === 16) {
+      for (let i = 0; i < 4; i++) tmp[i] = AES_SBOX[tmp[i]];
+    }
+    for (let i = 0; i < 4; i++) {
+      rk[bytes] = rk[bytes - 32] ^ tmp[i];
+      bytes++;
+    }
+  }
+  return rk;
+}
+function xtime(a) { return ((a << 1) ^ ((a & 0x80) ? 0x1b : 0)) & 0xff; }
+function aes256EncryptBlock(rk, inp) {
+  const s = new Uint8Array(inp);
+  for (let i = 0; i < 16; i++) s[i] ^= rk[i];
+  for (let r = 1; r <= 14; r++) {
+    for (let i = 0; i < 16; i++) s[i] = AES_SBOX[s[i]];
+    let t = s[1]; s[1]=s[5]; s[5]=s[9]; s[9]=s[13]; s[13]=t;
+    t = s[2]; s[2]=s[10]; s[10]=t; t = s[6]; s[6]=s[14]; s[14]=t;
+    t = s[15]; s[15]=s[11]; s[11]=s[7]; s[7]=s[3]; s[3]=t;
+    if (r < 14) {
+      for (let c = 0; c < 16; c += 4) {
+        const a0=s[c], a1=s[c+1], a2=s[c+2], a3=s[c+3];
+        const xr = a0 ^ a1 ^ a2 ^ a3;
+        s[c]   ^= xr ^ xtime(a0 ^ a1);
+        s[c+1] ^= xr ^ xtime(a1 ^ a2);
+        s[c+2] ^= xr ^ xtime(a2 ^ a3);
+        s[c+3] ^= xr ^ xtime(a3 ^ a0);
+      }
+    }
+    const ro = r * 16;
+    for (let i = 0; i < 16; i++) s[i] ^= rk[ro + i];
+  }
+  return s;
+}
+function gf128Mul(X, Y) {
+  const Z = new Uint8Array(16);
+  const V = new Uint8Array(Y);
+  for (let i = 0; i < 128; i++) {
+    if ((X[i >> 3] & (0x80 >> (i & 7))) !== 0) {
+      for (let j = 0; j < 16; j++) Z[j] ^= V[j];
+    }
+    const lsb = V[15] & 1;
+    for (let j = 15; j > 0; j--) V[j] = ((V[j] >>> 1) | ((V[j-1] & 1) << 7)) & 0xff;
+    V[0] = (V[0] >>> 1) & 0xff;
+    if (lsb) V[0] ^= 0xe1;
+  }
+  return Z;
+}
+function gcmGhash(H, ciphertext) {
+  let Y = new Uint8Array(16);
+  const fullBlocks = Math.floor(ciphertext.length / 16);
+  for (let b = 0; b < fullBlocks; b++) {
+    const off = b * 16;
+    for (let i = 0; i < 16; i++) Y[i] ^= ciphertext[off + i];
+    Y = gf128Mul(Y, H);
+  }
+  const rem = ciphertext.length % 16;
+  if (rem > 0) {
+    const off = fullBlocks * 16;
+    for (let i = 0; i < rem; i++) Y[i] ^= ciphertext[off + i];
+    Y = gf128Mul(Y, H);
+  }
+  const bitLen = ciphertext.length * 8;
+  const hi = Math.floor(bitLen / 0x100000000);
+  const lo = bitLen >>> 0;
+  Y[8]  ^= (hi >>> 24) & 0xff; Y[9]  ^= (hi >>> 16) & 0xff;
+  Y[10] ^= (hi >>> 8) & 0xff;  Y[11] ^= hi & 0xff;
+  Y[12] ^= (lo >>> 24) & 0xff; Y[13] ^= (lo >>> 16) & 0xff;
+  Y[14] ^= (lo >>> 8) & 0xff;  Y[15] ^= lo & 0xff;
+  return gf128Mul(Y, H);
+}
+function gcmCtrXor(rk, iv12, data) {
+  const out = new Uint8Array(data.length);
+  const ctr = new Uint8Array(16);
+  ctr.set(iv12, 0);
+  let counter = 2;
+  for (let off = 0; off < data.length; off += 16) {
+    ctr[12] = (counter >>> 24) & 0xff; ctr[13] = (counter >>> 16) & 0xff;
+    ctr[14] = (counter >>> 8) & 0xff;  ctr[15] = counter & 0xff;
+    counter = (counter + 1) >>> 0;
+    const ks = aes256EncryptBlock(rk, ctr);
+    const lim = Math.min(16, data.length - off);
+    for (let i = 0; i < lim; i++) out[off + i] = data[off + i] ^ ks[i];
+  }
+  return out;
+}
+function aesGcmEncryptPureJs(keyBytes, iv12, plaintext) {
+  const rk = aes256ExpandKey(keyBytes);
+  const H = aes256EncryptBlock(rk, new Uint8Array(16));
+  const j0 = new Uint8Array(16); j0.set(iv12, 0); j0[15] = 1;
+  const s0 = aes256EncryptBlock(rk, j0);
+  const ct = gcmCtrXor(rk, iv12, plaintext);
+  const gh = gcmGhash(H, ct);
+  const out = new Uint8Array(ct.length + 16);
+  out.set(ct, 0);
+  for (let i = 0; i < 16; i++) out[ct.length + i] = gh[i] ^ s0[i];
+  return out;
+}
+function aesGcmDecryptPureJs(keyBytes, iv12, cipherWithTag) {
+  if (cipherWithTag.length < 16) return null;
+  const ct = cipherWithTag.subarray(0, cipherWithTag.length - 16);
+  const tag = cipherWithTag.subarray(cipherWithTag.length - 16);
+  const rk = aes256ExpandKey(keyBytes);
+  const H = aes256EncryptBlock(rk, new Uint8Array(16));
+  const j0 = new Uint8Array(16); j0.set(iv12, 0); j0[15] = 1;
+  const s0 = aes256EncryptBlock(rk, j0);
+  const gh = gcmGhash(H, ct);
+  let diff = 0;
+  for (let i = 0; i < 16; i++) diff |= ((gh[i] ^ s0[i]) ^ tag[i]);
+  if (diff !== 0) return null;
+  return gcmCtrXor(rk, iv12, ct);
+}
+
+/* ===== Unified Crypto Interface ===== */
+async function deriveMasterKey(phrase, onProgress) {
+  if (useSubtle) {
+    try {
+      const baseKey = await crypto.subtle.importKey("raw", utf8Bytes(phrase), "PBKDF2", false, ["deriveBits", "deriveKey"]);
+      const bits = await crypto.subtle.deriveBits(
+        { name: "PBKDF2", salt: utf8Bytes(PBKDF2_SALT), iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
+        baseKey, 256
+      );
+      rawKeyBytes = new Uint8Array(bits);
+      subtleKey = await crypto.subtle.importKey("raw", rawKeyBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+      const fpHash = new Uint8Array(await crypto.subtle.digest("SHA-256", rawKeyBytes));
+      return bytesToHexUpper(fpHash.subarray(0, 8));
+    } catch (_) {
+      useSubtle = false;
+      subtleKey = null;
+    }
+  }
+  rawKeyBytes = await pbkdf2Sha256PureJs(utf8Bytes(phrase), utf8Bytes(PBKDF2_SALT), PBKDF2_ITERATIONS, onProgress);
+  const fpHash = sha256(rawKeyBytes);
+  return bytesToHexUpper(fpHash.subarray(0, 8));
+}
+
+async function encryptJson(obj) {
+  const iv = randBytes(12);
+  const data = utf8Bytes(JSON.stringify(obj));
+  let cipher;
+  if (useSubtle && subtleKey) {
+    try {
+      cipher = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, subtleKey, data));
+    } catch (_) {
+      cipher = aesGcmEncryptPureJs(rawKeyBytes, iv, data);
+    }
+  } else {
+    cipher = aesGcmEncryptPureJs(rawKeyBytes, iv, data);
+  }
+  const combined = new Uint8Array(12 + cipher.length);
+  combined.set(iv, 0);
+  combined.set(cipher, 12);
+  return bytesToB64(combined);
+}
+
+async function decryptJson(b64) {
+  try {
+    const combined = b64ToBytes(b64);
+    if (combined.length <= 28) return null;
+    const iv = combined.subarray(0, 12);
+    const cipher = combined.subarray(12);
+    let plainBytes;
+    if (useSubtle && subtleKey) {
+      try {
+        plainBytes = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, subtleKey, cipher));
+      } catch (_) {
+        plainBytes = aesGcmDecryptPureJs(rawKeyBytes, iv, cipher);
+      }
+    } else {
+      plainBytes = aesGcmDecryptPureJs(rawKeyBytes, iv, cipher);
+    }
+    if (!plainBytes) return null;
+    return JSON.parse(bytesToUtf8(plainBytes));
+  } catch (e) {
+    return null;
+  }
+}
+
+/* ===== Notesnook-Style Workspace Logic ===== */
+async function unlockVault() {
+  const statusEl = document.getElementById("unlockStatus");
+  const btn = document.getElementById("unlockBtn");
+  statusEl.className = "status-line";
+  try {
+    const phrase = normPhrase(document.getElementById("phraseInput").value);
+    const words = phrase.split(" ").filter(Boolean);
+    if (words.length !== 12) {
+      statusEl.className = "status-line err";
+      statusEl.textContent = "12 kelime gerekli (" + words.length + " girildi).";
+      return;
+    }
+    btn.disabled = true;
+    statusEl.textContent = "Kasa açılıyor...";
+
+    const derivedFp = await deriveMasterKey(phrase, pct => {
+      statusEl.textContent = "Kasa açılıyor (%" + pct + ")...";
+    });
+
+    if (EXPECTED_FP && EXPECTED_FP !== "LOCKED" && derivedFp !== EXPECTED_FP) {
+      btn.disabled = false;
+      statusEl.className = "status-line err";
+      statusEl.textContent = "Kurtarma anahtarı uyuşmadı.";
+      return;
+    }
+
+    document.getElementById("unlockCard").classList.add("hidden");
+    document.getElementById("vaultArea").classList.remove("hidden");
+    await refreshBlobs();
+    if (decodedItems.length > 0 && !editingItemId) {
+      loadItemIntoEditor(decodedItems[0], false);
+    }
+  } catch (err) {
+    btn.disabled = false;
+    statusEl.className = "status-line err";
+    statusEl.textContent = "Çözme hatası.";
+  }
+}
+
+function setSyncVisual(ok, text) {
+  const dot = document.getElementById("statusDot");
+  const saveDot = document.getElementById("saveDot");
+  const badge = document.getElementById("autoSaveBadge");
+  if (dot) dot.className = "dot " + (ok ? "ok" : "warn");
+  if (saveDot) saveDot.className = "dot " + (ok ? "ok" : "warn");
+  if (badge && text) badge.textContent = text;
+}
+
+async function refreshBlobs() {
+  try {
+    const res = await fetch("/api/v1/blobs");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const json = await res.json();
+    decodedItems = [];
+    for (const blob of (json.blobs || [])) {
+      if (blob.isDeleted) continue;
+      if (blob.spaceId && blob.spaceId !== "personal") continue;
+      const item = await decryptJson(blob.encryptedPayload);
+      if (!item || item.isDeleted) continue;
+      decodedItems.push(item);
+    }
+    decodedItems.sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0));
+    renderSidebar();
+    renderNotes();
+    setSyncVisual(true, "Eşitlendi");
+  } catch (_) {
+    setSyncVisual(false, "Bağlantı bekleniyor");
+  }
+}
+
+function setFilter(filter, tag) {
+  activeFilter = filter;
+  activeTag = tag;
+  renderSidebar();
+  renderNotes();
+}
+
+function renderSidebar() {
+  document.getElementById("countAll").textContent = decodedItems.length;
+  document.getElementById("countPinned").textContent = decodedItems.filter(x => x.isPinned).length;
+  document.getElementById("countTasks").textContent = decodedItems.filter(x => x.type === "TASK").length;
+
+  ["all", "pinned", "tasks"].forEach(k => {
+    const el = document.getElementById("nav-" + k);
+    if (!el) return;
+    const match = !activeTag && (
+      (k === "all" && activeFilter === "ALL") ||
+      (k === "pinned" && activeFilter === "PINNED") ||
+      (k === "tasks" && activeFilter === "TASK")
+    );
+    el.classList.toggle("active", match);
+  });
+
+  const tagCounts = {};
+  for (const item of decodedItems) {
+    for (const t of (item.tags || [])) {
+      const clean = String(t || "").trim();
+      if (!clean) continue;
+      tagCounts[clean] = (tagCounts[clean] || 0) + 1;
+    }
+  }
+  const tagsBox = document.getElementById("sidebarTags");
+  tagsBox.innerHTML = "";
+  Object.keys(tagCounts).sort().forEach(tag => {
+    const btn = document.createElement("button");
+    btn.className = "nav-item tag-nav" + (activeTag === tag ? " active" : "");
+    btn.onclick = () => setFilter("TAG", tag);
+    const left = document.createElement("span");
+    left.className = "nav-left";
+    left.textContent = "#" + tag;
+    const cnt = document.createElement("span");
+    cnt.className = "nav-count";
+    cnt.textContent = tagCounts[tag];
+    btn.appendChild(left);
+    btn.appendChild(cnt);
+    tagsBox.appendChild(btn);
+  });
+}
+
+function cleanPreviewText(raw) {
+  return (raw || "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/^#{1,3}\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function renderNotes() {
+  const q = (document.getElementById("searchInput").value || "").trim().toLowerCase();
+  const listEl = document.getElementById("notesList");
+  listEl.innerHTML = "";
+
+  const filtered = decodedItems.filter(it => {
+    if (activeTag) {
+      if (!(it.tags || []).includes(activeTag)) return false;
+    } else if (activeFilter === "PINNED" && !it.isPinned) {
+      return false;
+    } else if (activeFilter === "TASK" && it.type !== "TASK") {
+      return false;
+    }
+    if (q) {
+      const hay = ((it.title || "") + " " + (it.content || "") + " " + (it.tags || []).join(" ")).toLowerCase();
+      return hay.includes(q);
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-list";
+    empty.textContent = "Kayıt yok";
+    listEl.appendChild(empty);
+    return;
+  }
+
+  for (const item of filtered) {
+    const row = document.createElement("div");
+    row.className = "note-row" + (item.id === editingItemId ? " active" : "");
+    row.onclick = () => loadItemIntoEditor(item, true);
+
+    const title = document.createElement("div");
+    title.className = "note-row-title" + (item.isCompleted ? " done" : "");
+    title.textContent = item.title || "Başlıksız";
+
+    const previewText = cleanPreviewText(item.content);
+    const preview = document.createElement("div");
+    preview.className = "note-row-preview";
+    preview.textContent = previewText || "Boş not";
+
+    const meta = document.createElement("div");
+    meta.className = "note-row-meta";
+    const dateSpan = document.createElement("span");
+    dateSpan.textContent = item.updatedAt ? new Date(item.updatedAt).toLocaleDateString("tr-TR", { day: "numeric", month: "short" }) : "";
+    meta.appendChild(dateSpan);
+    (item.tags || []).slice(0, 2).forEach(t => {
+      const ts = document.createElement("span");
+      ts.className = "note-row-tag";
+      ts.textContent = "#" + t;
+      meta.appendChild(ts);
+    });
+
+    row.appendChild(title);
+    row.appendChild(preview);
+    row.appendChild(meta);
+    listEl.appendChild(row);
+  }
+}
+
+function updateEditorControls() {
+  const typeBtn = document.getElementById("typeToggleBtn");
+  typeBtn.textContent = editorType === "TASK" ? "Görev" : "Not";
+  typeBtn.classList.toggle("task", editorType === "TASK");
+  document.getElementById("pinBtn").classList.toggle("active", editorPinned);
+  document.getElementById("deleteBtn").classList.toggle("hidden", !editingItemId);
+  renderEditorTags();
+}
+
+function renderEditorTags() {
+  const row = document.getElementById("editorTagsRow");
+  const input = document.getElementById("tagAddInput");
+  row.innerHTML = "";
+  editorTags.forEach(tag => {
+    const chip = document.createElement("span");
+    chip.className = "tag-chip";
+    chip.textContent = "#" + tag;
+    const x = document.createElement("button");
+    x.textContent = "×";
+    x.onclick = () => {
+      editorTags = editorTags.filter(t => t !== tag);
+      renderEditorTags();
+      scheduleAutoSave();
+    };
+    chip.appendChild(x);
+    row.appendChild(chip);
+  });
+  row.appendChild(input);
+}
+
+function onTagInputKey(ev) {
+  if (ev.key === "Enter" || ev.key === ",") {
+    ev.preventDefault();
+    const input = document.getElementById("tagAddInput");
+    const val = input.value.trim().replace(/^#/, "");
+    if (val && !editorTags.includes(val)) {
+      editorTags.push(val);
+      renderEditorTags();
+      scheduleAutoSave();
+    }
+    input.value = "";
+  }
+}
+
+function loadItemIntoEditor(item, openMobile) {
+  if (autoSaveTimer) clearTimeout(autoSaveTimer);
+  editingItemId = item.id;
+  editorType = item.type === "TASK" ? "TASK" : "NOTE";
+  editorPinned = !!item.isPinned;
+  editorTags = Array.isArray(item.tags) ? item.tags.slice() : [];
+  document.getElementById("newTitle").value = item.title || "";
+  document.getElementById("newContent").value = item.content || "";
+  updateEditorControls();
+  renderNotes();
+  setSyncVisual(true, "Kaydedildi");
+  if (openMobile) document.getElementById("vaultArea").classList.add("mobile-editing");
+}
+
+function createNewNote() {
+  if (autoSaveTimer) clearTimeout(autoSaveTimer);
+  editingItemId = null;
+  editorType = activeFilter === "TASK" ? "TASK" : "NOTE";
+  editorPinned = activeFilter === "PINNED";
+  editorTags = activeTag ? [activeTag] : [];
+  document.getElementById("newTitle").value = "";
+  document.getElementById("newContent").value = "";
+  updateEditorControls();
+  renderNotes();
+  setSyncVisual(true, "Yeni not");
+  document.getElementById("vaultArea").classList.add("mobile-editing");
+  document.getElementById("newTitle").focus();
+}
+
+function closeMobileEditor() {
+  document.getElementById("vaultArea").classList.remove("mobile-editing");
+}
+
+function toggleEditorType() {
+  editorType = editorType === "TASK" ? "NOTE" : "TASK";
+  updateEditorControls();
+  scheduleAutoSave();
+}
+
+function toggleEditorPin() {
+  editorPinned = !editorPinned;
+  updateEditorControls();
+  scheduleAutoSave();
+}
+
+function scheduleAutoSave() {
+  setSyncVisual(false, "Kaydediliyor...");
+  if (autoSaveTimer) clearTimeout(autoSaveTimer);
+  autoSaveTimer = setTimeout(() => { saveEncryptedItem(); }, 1100);
+}
+
+async function saveEncryptedItem() {
+  const title = document.getElementById("newTitle").value.trim();
+  const content = document.getElementById("newContent").value;
+  if (!title && !content.trim()) {
+    setSyncVisual(true, "Hazır");
+    return;
+  }
+  try {
+    const now = Date.now();
+    const existing = editingItemId ? decodedItems.find(x => x.id === editingItemId) : null;
+    const id = existing ? existing.id : ((window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ("web-" + now + "-" + Math.floor(Math.random()*9999)));
+    editingItemId = id;
+    document.getElementById("deleteBtn").classList.remove("hidden");
+    const item = Object.assign({}, existing || {}, {
+      id, spaceId: "personal", keyVersion: 1, type: editorType,
+      title: title || "Başlıksız", content: content.trimEnd(),
+      tags: editorTags.slice(),
+      isPinned: editorPinned,
+      isCompleted: existing ? !!existing.isCompleted : false,
+      priority: existing ? (existing.priority || "NORMAL") : "NORMAL",
+      dueDateMillis: existing ? (existing.dueDateMillis || null) : null,
+      endTimeMillis: existing ? (existing.endTimeMillis || null) : null,
+      calendarVisibility: existing ? (existing.calendarVisibility || "PRIVATE_ONLY") : "PRIVATE_ONLY",
+      audioFileName: existing ? (existing.audioFileName || null) : null,
+      audioDurationSec: existing ? (existing.audioDurationSec || 0) : 0,
+      aiSummary: existing ? (existing.aiSummary || null) : null,
+      createdAt: existing ? (existing.createdAt || now) : now,
+      updatedAt: now, isDeleted: false
+    });
+    await pushBlob(item, false);
+    const idx = decodedItems.findIndex(x => x.id === id);
+    if (idx >= 0) decodedItems[idx] = item; else decodedItems.unshift(item);
+    decodedItems.sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0));
+    renderSidebar();
+    renderNotes();
+    setSyncVisual(true, "Kaydedildi");
+  } catch (_) {
+    setSyncVisual(false, "Bağlantı bekleniyor");
+  }
+}
+
+async function deleteEditingItem() {
+  if (!editingItemId) return;
+  const existing = decodedItems.find(x => x.id === editingItemId);
+  if (!existing) return;
+  existing.isDeleted = true;
+  existing.updatedAt = Date.now();
+  try {
+    await pushBlob(existing, true);
+    decodedItems = decodedItems.filter(x => x.id !== existing.id);
+    editingItemId = null;
+    if (decodedItems.length > 0) {
+      loadItemIntoEditor(decodedItems[0], false);
+    } else {
+      createNewNote();
+    }
+    renderSidebar();
+    renderNotes();
+    setSyncVisual(true, "Silindi");
+  } catch (_) {
+    setSyncVisual(false, "Bağlantı bekleniyor");
+  }
+}
+
+async function pushBlob(item, isDeleted) {
+  const encryptedPayload = await encryptJson(item);
+  const body = {
+    blobs: [{
+      id: item.id, spaceId: "personal", keyVersion: 1,
+      itemType: item.type, encryptedPayload, contentHash: "",
+      updatedAt: item.updatedAt, isDeleted
+    }]
+  };
+  const res = await fetch("/api/v1/blobs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+}
+</script>
+</body>
+</html>"""
+    }
+}

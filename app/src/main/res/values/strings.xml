@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">NetNot</string>
+    <string name="app_tagline">LOCAL-FIRST // E2E VAULT</string>
+    <string name="nav_notes">NOTLAR</string>
+    <string name="nav_calendar">TAKVİM</string>
+    <string name="nav_sync">P2P &amp; AĞ</string>
+    <string name="nav_vault">KASA</string>
+    <string name="action_new_note">Yeni Not</string>
+    <string name="action_new_task">Yeni Görev</string>
+    <string name="action_voice_note">Sesli Not</string>
+    <string name="action_save">Kaydet</string>
+    <string name="action_delete">Sil</string>
+    <string name="action_export_calendar">Takvime Ekle</string>
+    <string name="action_sync_now">Şimdi Eşitle</string>
+    <string name="widget_description">NetNot şifreli hızlı not, ses kaydı ve görev özeti widget\'ı</string>
+    <string name="quick_tile_label">NetNot Yakala</string>
+    <string name="shortcut_quick_note_short">Hızlı Not</string>
+    <string name="shortcut_quick_note_long">Yeni Şifreli Not Oluştur</string>
+    <string name="shortcut_voice_note_short">Sesli Not</string>
+    <string name="shortcut_voice_note_long">Hızlı Sesli Not Kaydet</string>
+    <string name="shortcut_new_task_short">Yeni Görev</string>
+    <string name="shortcut_new_task_long">Takvimli Görev Ekle</string>
+</resources>

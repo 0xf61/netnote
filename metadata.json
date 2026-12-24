@@ -1,0 +1,6 @@
+{
+  "name": "NetNot",
+  "description": "Local-first, E2E encrypted minimalist notes, tasks, calendar, voice capture, offline AI, and P2P LAN sync in Nothing OS style.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
