@@ -7,6 +7,7 @@ import com.example.capture.SourceAppInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.CopyOnWriteArrayList
 
 data class AssistCapturePayload(
     val sessionId: Long,
@@ -15,20 +16,66 @@ data class AssistCapturePayload(
     val sourceApp: SourceAppInfo? = null,
     val assistScreenText: String = "",
     val webUrl: String? = null,
-    val screenshotAttempted: Boolean = false
+    val screenshotAttempted: Boolean = false,
+    val screenshotErrorMessage: String? = null
+)
+
+data class GlobalHoldVoiceState(
+    val sessionId: Long = -1L,
+    val isRecording: Boolean = false,
+    val elapsedSeconds: Int = 0,
+    val amplitudeHistory: List<Float> = List(28) { 0.08f },
+    val completedAudioFileName: String? = null,
+    val completedAudioDurationSec: Int = 0,
+    val autoSubmitNonce: Long = 0L
 )
 
 /**
- * In-process reactive handoff between Android's VoiceInteractionSession
- * (instant silent screenshot + AssistStructure) and the translucent QuickCaptureActivity overlay.
+ * In-process reactive handoff between NetNotVoiceInteractionSession (Digital Assistant
+ * screenshot + source app context) and the translucent QuickCaptureActivity overlay.
  */
 object AssistCaptureBridge {
 
     private val _payload = MutableStateFlow<AssistCapturePayload?>(null)
     val payload: StateFlow<AssistCapturePayload?> = _payload.asStateFlow()
 
+    private val _holdVoiceState = MutableStateFlow(GlobalHoldVoiceState())
+    val holdVoiceState: StateFlow<GlobalHoldVoiceState> = _holdVoiceState.asStateFlow()
+
+    @Volatile
+    private var lastVisibleOverlaySessionId: Long = -1L
+
+    private val overlayVisibleListeners = CopyOnWriteArrayList<(Long) -> Unit>()
+
     fun beginSession(sessionId: Long) {
+        if (lastVisibleOverlaySessionId == sessionId) {
+            lastVisibleOverlaySessionId = -1L
+        }
         _payload.value = AssistCapturePayload(sessionId = sessionId)
+    }
+
+    fun registerOverlayVisibleListener(listener: (Long) -> Unit) {
+        overlayVisibleListeners.addIfAbsent(listener)
+    }
+
+    fun unregisterOverlayVisibleListener(listener: (Long) -> Unit) {
+        overlayVisibleListeners.remove(listener)
+    }
+
+    /**
+     * Called by QuickCaptureActivity once its window actually starts/resumes so the active
+     * VoiceInteractionSession knows startAssistantActivity() succeeded (not blocked by BAL).
+     */
+    fun markOverlayVisible(sessionId: Long?) {
+        if (sessionId == null || sessionId <= 0L) return
+        lastVisibleOverlaySessionId = sessionId
+        overlayVisibleListeners.forEach { listener ->
+            runCatching { listener(sessionId) }
+        }
+    }
+
+    fun isOverlayVisibleForSession(sessionId: Long): Boolean {
+        return sessionId > 0L && lastVisibleOverlaySessionId == sessionId
     }
 
     fun updateScreenshot(sessionId: Long, bitmap: Bitmap?, savedFileName: String?) {
@@ -38,13 +85,31 @@ object AssistCaptureBridge {
                 sessionId = sessionId,
                 bitmap = bitmap,
                 savedFileName = savedFileName,
-                screenshotAttempted = true
+                screenshotAttempted = true,
+                screenshotErrorMessage = null
             )
         } else {
             _payload.value = cur.copy(
                 bitmap = bitmap ?: cur.bitmap,
                 savedFileName = savedFileName ?: cur.savedFileName,
-                screenshotAttempted = true
+                screenshotAttempted = true,
+                screenshotErrorMessage = if (bitmap != null) null else cur.screenshotErrorMessage
+            )
+        }
+    }
+
+    fun updateScreenshotError(sessionId: Long, errorMessage: String) {
+        val cur = _payload.value
+        if (cur == null || cur.sessionId != sessionId) {
+            _payload.value = AssistCapturePayload(
+                sessionId = sessionId,
+                screenshotAttempted = true,
+                screenshotErrorMessage = errorMessage
+            )
+        } else {
+            _payload.value = cur.copy(
+                screenshotAttempted = true,
+                screenshotErrorMessage = errorMessage
             )
         }
     }
@@ -72,6 +137,35 @@ object AssistCaptureBridge {
         }
     }
 
+    fun updateGlobalHoldVoice(
+        sessionId: Long,
+        isRecording: Boolean,
+        elapsedSeconds: Int,
+        amplitudes: List<Float>
+    ) {
+        _holdVoiceState.value = _holdVoiceState.value.copy(
+            sessionId = sessionId,
+            isRecording = isRecording,
+            elapsedSeconds = elapsedSeconds,
+            amplitudeHistory = amplitudes
+        )
+    }
+
+    fun completeGlobalHoldVoice(sessionId: Long, audioFileName: String?, durationSec: Int) {
+        _holdVoiceState.value = GlobalHoldVoiceState(
+            sessionId = sessionId,
+            isRecording = false,
+            elapsedSeconds = durationSec,
+            completedAudioFileName = audioFileName,
+            completedAudioDurationSec = durationSec,
+            autoSubmitNonce = System.nanoTime()
+        )
+    }
+
+    fun clearGlobalHoldVoice() {
+        _holdVoiceState.value = GlobalHoldVoiceState()
+    }
+
     fun clearSession(sessionId: Long? = null) {
         val cur = _payload.value ?: return
         if (sessionId == null || cur.sessionId == sessionId) {
@@ -80,8 +174,8 @@ object AssistCaptureBridge {
     }
 
     /**
-     * Converts Android HARDWARE bitmaps returned by onHandleScreenshot into software ARGB_8888
-     * so Jetpack Compose ImageBitmap and ML Kit / JPEG saving work without pixel access errors.
+     * Converts Android HARDWARE bitmaps returned by onHandleScreenshot / HardwareBuffer into
+     * software ARGB_8888 so Jetpack Compose ImageBitmap and ML Kit / JPEG saving work reliably.
      */
     fun toSoftwareBitmap(src: Bitmap?): Bitmap? {
         if (src == null || src.isRecycled) return null

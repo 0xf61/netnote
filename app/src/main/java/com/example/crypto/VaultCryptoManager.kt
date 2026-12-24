@@ -67,6 +67,21 @@ class VaultCryptoManager {
 
     fun getVaultFingerprint(): String = activeFingerprint
 
+    /**
+     * Exports the active 256-bit AES Master Key in compact URL-safe Base64 (`v1.<b64url>`)
+     * strictly for local LAN QR/hash-fragment (`#key=...`) client-side Web UI unlock.
+     * Browsers never send URL hash fragments to HTTP/HTTPS servers.
+     */
+    fun exportWebSessionKeyHashParam(): String? {
+        val bytes = activeMasterKey?.encoded ?: return null
+        if (bytes.size != 32) return null
+        val b64 = Base64.encodeToString(
+            bytes,
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        )
+        return "v1.$b64"
+    }
+
     fun getRootPublicKeyBase64(): String = activeRootPublicKeyBase64
 
     fun getRootPublicKeyFingerprint(): String {

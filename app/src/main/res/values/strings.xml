@@ -12,7 +12,10 @@
     <string name="action_delete">Sil</string>
     <string name="action_export_calendar">Takvime Ekle</string>
     <string name="action_sync_now">Şimdi Eşitle</string>
-    <string name="widget_description">NetNot şifreli hızlı not, ses kaydı ve görev özeti widget\'ı</string>
+    <string name="widget_description">NetNot yaklaşan görevler ve tarihli notlar widget\'ı</string>
+    <string name="widget_header_upcoming">UPCOMING</string>
+    <string name="widget_empty_upcoming">Yaklaşan kayıt yok</string>
+    <string name="widget_toggle_done">Tamamlandı durumunu değiştir</string>
     <string name="quick_tile_label">NetNot Yakala</string>
     <string name="shortcut_quick_note_short">Hızlı Not</string>
     <string name="shortcut_quick_note_long">Yeni Şifreli Not Oluştur</string>

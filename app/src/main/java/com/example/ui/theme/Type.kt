@@ -12,8 +12,8 @@ import com.example.R
  * Open-source (SIL OFL) Nothing OS / Open Essentials inspired typography:
  * - Space Grotesk: solid, substantial geometric display typeface for titles & headers (NType-inspired).
  * - Plus Jakarta Sans: crisp, full-bodied modern grotesque for body copy, cards, and UI controls.
- * - Doto: open-source dot-matrix display accent inspired by Nothing Ndot.
- * - JetBrains Mono: substantial monospace reserved strictly for code blocks, LAN URLs, and keys.
+ * - JetBrains Mono (DotDisplayFontFamily): technical uppercase display accent with full Turkish
+ *   Latin-Extended glyph coverage (İ, Ğ, Ü, Ş, Ö, Ç, ı, ğ, ü, ş, ö, ç) — zero system fallback.
  *
  * Note: Single-weight bundled TTFs are registered only at FontWeight.Normal so Android's
  * renderer cleanly emboldens SemiBold/Bold headings instead of rendering them thin.
@@ -30,13 +30,11 @@ val InterFontFamily = FontFamily(
     Font(R.font.inter, FontWeight.Normal)
 )
 
-val DotDisplayFontFamily = FontFamily(
-    Font(R.font.doto, FontWeight.Normal)
-)
-
 val JetBrainsMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Normal)
 )
+
+val DotDisplayFontFamily = JetBrainsMonoFontFamily
 
 val FiraCodeFontFamily = FontFamily(
     Font(R.font.fira_code, FontWeight.Normal)

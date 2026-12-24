@@ -1,13 +1,21 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,10 +24,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.HorizontalDivider
@@ -31,6 +43,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,15 +51,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.data.local.NetNotSettings
 import com.example.sync.P2pSyncState
+import com.example.sync.QrCodeGenerator
 import com.example.ui.theme.FiraCodeFontFamily
 import com.example.ui.theme.NetNotOrange
 import com.example.ui.theme.PhosphorGreen
@@ -59,20 +78,47 @@ fun SyncNetworkScreen(
     syncState: P2pSyncState,
     settings: NetNotSettings,
     vaultFingerprint: String,
+    webSessionKeyHashParam: String?,
+    onEnsureServerActive: () -> Unit,
     onToggleP2p: (Boolean) -> Unit,
     onToggleWebUi: (Boolean) -> Unit,
     onSyncAllNow: () -> Unit,
+    onToggleManualDiscovery: () -> Unit,
     onManualPeerSync: (host: String, port: Int) -> Unit,
+    onRemovePeer: (host: String, port: Int) -> Unit,
     onCopyMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var manualHost by remember { mutableStateOf("") }
     var manualPort by remember { mutableStateOf(settings.syncPort.toString()) }
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.forLanguageTag("tr")) }
-    val webUiUrl = "http://${syncState.localIpAddress}:${syncState.port}"
 
-    // Calm traffic-light dot: green when healthy, orange when a known peer is unreachable, muted when offline
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    LaunchedEffect(Unit) {
+        onEnsureServerActive()
+    }
+
+    val scheme = if (syncState.isTlsEnabled) "https" else "http"
+    val webUiBaseUrl = "$scheme://${syncState.localIpAddress}:${syncState.port}"
+    val webUiQrLoginUrl = remember(webUiBaseUrl, webSessionKeyHashParam) {
+        if (!webSessionKeyHashParam.isNullOrBlank()) {
+            "$webUiBaseUrl/#key=$webSessionKeyHashParam"
+        } else {
+            webUiBaseUrl
+        }
+    }
+    val qrBitmap = remember(webUiQrLoginUrl, settings.lanWebUiEnabled, syncState.serverRunning) {
+        if (settings.lanWebUiEnabled && syncState.serverRunning) {
+            QrCodeGenerator.generateBitmap(webUiQrLoginUrl, 480)
+        } else null
+    }
+
+    // Calm traffic-light dot: green when reachable/ready, orange when a paired peer is unreachable, muted when offline
     val syncDotColor = when {
         !syncState.serverRunning -> MaterialTheme.colorScheme.onSurfaceVariant
         syncState.hasUnreachablePeer -> NetNotOrange
@@ -80,8 +126,9 @@ fun SyncNetworkScreen(
     }
     val syncStatusLabel = when {
         !syncState.serverRunning -> "Kapalı"
-        syncState.hasUnreachablePeer -> "Beklemede"
-        else -> "Çevrimiçi"
+        syncState.isDiscovering -> "Cihaz aranıyor..."
+        syncState.hasUnreachablePeer -> "Eşe ulaşılamıyor"
+        else -> "Açık · Port ${syncState.port} dinliyor (HTTPS)"
     }
 
     LazyColumn(
@@ -193,7 +240,7 @@ fun SyncNetworkScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "Yerel ağ keşfi",
+                                text = "Arka plan LAN eşitleme",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -231,44 +278,152 @@ fun SyncNetworkScreen(
                         }
                         Switch(
                             checked = settings.lanWebUiEnabled,
-                            onCheckedChange = onToggleWebUi,
+                            onCheckedChange = { enabled ->
+                                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    val hasNotif = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (!hasNotif) {
+                                        notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                }
+                                onToggleWebUi(enabled)
+                            },
                             modifier = Modifier.testTag("switch_lan_webui")
                         )
                     }
 
                     if (settings.lanWebUiEnabled) {
+                        // Server Status Pill + HTTPS URL
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.background
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text(
-                                    text = webUiUrl,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FiraCodeFontFamily),
-                                    color = PhosphorGreen,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(
-                                    onClick = {
-                                        clipboard.setText(AnnotatedString(webUiUrl))
-                                        onCopyMessage("Adres kopyalandı")
-                                    }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.ContentCopy,
-                                        contentDescription = "Kopyala",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(17.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Lock,
+                                            contentDescription = null,
+                                            tint = if (syncState.serverRunning) PhosphorGreen else NetNotOrange,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = if (syncState.serverRunning) {
+                                                "Açık · Port ${syncState.port} dinliyor (HTTPS)"
+                                            } else {
+                                                syncState.statusLine
+                                            },
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (syncState.serverRunning) PhosphorGreen else NetNotOrange
+                                        )
+                                    }
+                                    Text(
+                                        text = "TLS + E2E",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FiraCodeFontFamily),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                }
+
+                                // Scannable QR Code for Instant 1-Tap Login (#key stays client-side!)
+                                if (qrBitmap != null) {
+                                    Surface(
+                                        modifier = Modifier.testTag("lan_webui_qr_card"),
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = Color.White
+                                    ) {
+                                        Image(
+                                            bitmap = qrBitmap.asImageBitmap(),
+                                            contentDescription = "LAN HTTPS Web UI QR Giriş Kodu",
+                                            modifier = Modifier
+                                                .padding(12.dp)
+                                                .size(188.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "QR kodu taratın veya linki açın — anahtar #hash içinde yalnızca tarayıcıda kalır. İlk açılışta yerel HTTPS sertifikasını onaylayın.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+
+                                // Base HTTPS Address row
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = webUiBaseUrl,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FiraCodeFontFamily),
+                                        color = PhosphorGreen,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(webUiBaseUrl))
+                                            onCopyMessage("HTTPS adresi kopyalandı")
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.ContentCopy,
+                                            contentDescription = "Adresi Kopyala",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                }
+
+                                // Prominent 1-Tap Direct Login Link Copy Button (#key=...)
+                                Surface(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(webUiQrLoginUrl))
+                                        onCopyMessage("Tek tıkla giriş linki (#key) kopyalandı")
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("btn_copy_qr_login_link"),
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Link,
+                                            contentDescription = "Tek Tıkla Giriş Linki",
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Text(
+                                            text = "Tek Tıkla Giriş Linkini Kopyala",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -277,14 +432,47 @@ fun SyncNetworkScreen(
             }
         }
 
-        // 3. Discovered Devices
+        // 3. Paired & Discovered Devices (Manual Discovery Button — zero startup popups)
         item {
-            Text(
-                text = "Cihazlar",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Eşleştirilen Cihazlar",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    onClick = onToggleManualDiscovery,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("button_manual_discover_peers"),
+                    shape = CircleShape,
+                    color = if (syncState.isDiscovering) NetNotOrange else MaterialTheme.colorScheme.surface
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (syncState.isDiscovering) Icons.Filled.Close else Icons.Filled.Search,
+                            contentDescription = "Cihaz Ara",
+                            tint = if (syncState.isDiscovering) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (syncState.isDiscovering) "Durdur" else "Cihaz Ara / Eşleştir",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (syncState.isDiscovering) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
         }
 
         if (syncState.peers.isEmpty()) {
@@ -295,7 +483,11 @@ fun SyncNetworkScreen(
                     color = MaterialTheme.colorScheme.surface
                 ) {
                     Text(
-                        text = if (settings.p2pSyncEnabled) "Aynı ağda cihaz bekleniyor" else "Keşif kapalı",
+                        text = if (syncState.isDiscovering) {
+                            "Aynı ağdaki NetNot cihazları taranıyor..."
+                        } else {
+                            "Henüz eşleştirilmiş cihaz yok. Yeni cihaz bulmak için 'Cihaz Ara / Eşleştir' veya aşağıdan IP ile bağlanın."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp)
@@ -356,13 +548,23 @@ fun SyncNetworkScreen(
                                 }
                             }
                         }
-                        IconButton(onClick = { onManualPeerSync(peer.host, peer.port) }) {
-                            Icon(
-                                imageVector = Icons.Filled.Sync,
-                                contentDescription = "Eşitle",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { onManualPeerSync(peer.host, peer.port) }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Sync,
+                                    contentDescription = "Eşitle",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(onClick = { onRemovePeer(peer.host, peer.port) }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Cihazı Kaldır",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                 }

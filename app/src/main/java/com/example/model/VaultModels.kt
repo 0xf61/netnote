@@ -117,6 +117,13 @@ data class VaultItem(
     val imageFileName: String? = null,
     val ocrText: String? = null,
     val aiSummary: String? = null,
+    val aiHeadline: String? = null,
+    val aiTaskTitle: String? = null,
+    val aiSectionTitle: String? = null,
+    val aiDetailLines: List<String> = emptyList(),
+    val aiCopyableLabel: String? = null,
+    val aiCopyableValue: String? = null,
+    val repeatRule: String? = null,
     val sourceAppName: String? = null,
     val sourceAppPackage: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
@@ -142,6 +149,23 @@ data class VaultItem(
     val hasImageAttachment: Boolean
         get() = !imageFileName.isNullOrBlank() || content.contains("![image](")
 
+    /** Clean display title for Library cards & Note Detail (prefers descriptive AI headline when available). */
+    val displayHeadline: String
+        get() = aiHeadline?.trim()?.takeIf { it.isNotBlank() }
+            ?: title.trim().takeIf { it.isNotBlank() }
+            ?: userNoteText.lines().firstOrNull { it.isNotBlank() }?.take(54)
+            ?: "Not"
+
+    /** Action-oriented task title for For You & Task Detail. */
+    val displayTaskTitle: String
+        get() = aiTaskTitle?.trim()?.takeIf { it.isNotBlank() }
+            ?: title.trim().takeIf { it.isNotBlank() }
+            ?: "Görev"
+
+    /** User's own note body with inline image markdown markers stripped cleanly. */
+    val userNoteText: String
+        get() = content.replace(Regex("""!\[[^\]]*]\([^)]+\)"""), "").trim()
+
     fun toPayloadJson(): String {
         val obj = JSONObject()
         obj.put("id", id)
@@ -165,6 +189,15 @@ data class VaultItem(
         if (imageFileName != null) obj.put("imageFileName", imageFileName) else obj.put("imageFileName", JSONObject.NULL)
         if (ocrText != null) obj.put("ocrText", ocrText) else obj.put("ocrText", JSONObject.NULL)
         if (aiSummary != null) obj.put("aiSummary", aiSummary) else obj.put("aiSummary", JSONObject.NULL)
+        if (aiHeadline != null) obj.put("aiHeadline", aiHeadline) else obj.put("aiHeadline", JSONObject.NULL)
+        if (aiTaskTitle != null) obj.put("aiTaskTitle", aiTaskTitle) else obj.put("aiTaskTitle", JSONObject.NULL)
+        if (aiSectionTitle != null) obj.put("aiSectionTitle", aiSectionTitle) else obj.put("aiSectionTitle", JSONObject.NULL)
+        val detailsArray = JSONArray()
+        aiDetailLines.forEach { detailsArray.put(it) }
+        obj.put("aiDetailLines", detailsArray)
+        if (aiCopyableLabel != null) obj.put("aiCopyableLabel", aiCopyableLabel) else obj.put("aiCopyableLabel", JSONObject.NULL)
+        if (aiCopyableValue != null) obj.put("aiCopyableValue", aiCopyableValue) else obj.put("aiCopyableValue", JSONObject.NULL)
+        if (repeatRule != null) obj.put("repeatRule", repeatRule) else obj.put("repeatRule", JSONObject.NULL)
         if (sourceAppName != null) obj.put("sourceAppName", sourceAppName) else obj.put("sourceAppName", JSONObject.NULL)
         if (sourceAppPackage != null) obj.put("sourceAppPackage", sourceAppPackage) else obj.put("sourceAppPackage", JSONObject.NULL)
         obj.put("createdAt", createdAt)
@@ -183,6 +216,14 @@ data class VaultItem(
                     for (i in 0 until tagsArr.length()) {
                         val t = tagsArr.optString(i).trim()
                         if (t.isNotEmpty()) tagsList.add(t)
+                    }
+                }
+                val detailsList = mutableListOf<String>()
+                val detailsArr = obj.optJSONArray("aiDetailLines")
+                if (detailsArr != null) {
+                    for (i in 0 until detailsArr.length()) {
+                        val line = detailsArr.optString(i).trim()
+                        if (line.isNotEmpty()) detailsList.add(line)
                     }
                 }
                 VaultItem(
@@ -209,6 +250,13 @@ data class VaultItem(
                     imageFileName = if (obj.isNull("imageFileName")) null else obj.optString("imageFileName"),
                     ocrText = if (obj.isNull("ocrText")) null else obj.optString("ocrText").takeIf { it.isNotBlank() },
                     aiSummary = if (obj.isNull("aiSummary")) null else obj.optString("aiSummary"),
+                    aiHeadline = if (obj.isNull("aiHeadline")) null else obj.optString("aiHeadline").takeIf { it.isNotBlank() },
+                    aiTaskTitle = if (obj.isNull("aiTaskTitle")) null else obj.optString("aiTaskTitle").takeIf { it.isNotBlank() },
+                    aiSectionTitle = if (obj.isNull("aiSectionTitle")) null else obj.optString("aiSectionTitle").takeIf { it.isNotBlank() },
+                    aiDetailLines = detailsList,
+                    aiCopyableLabel = if (obj.isNull("aiCopyableLabel")) null else obj.optString("aiCopyableLabel").takeIf { it.isNotBlank() },
+                    aiCopyableValue = if (obj.isNull("aiCopyableValue")) null else obj.optString("aiCopyableValue").takeIf { it.isNotBlank() },
+                    repeatRule = if (obj.isNull("repeatRule")) null else obj.optString("repeatRule").takeIf { it.isNotBlank() },
                     sourceAppName = if (obj.isNull("sourceAppName")) null else obj.optString("sourceAppName").takeIf { it.isNotBlank() },
                     sourceAppPackage = if (obj.isNull("sourceAppPackage")) null else obj.optString("sourceAppPackage").takeIf { it.isNotBlank() },
                     createdAt = obj.optLong("createdAt", System.currentTimeMillis()),

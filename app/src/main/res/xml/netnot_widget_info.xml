@@ -3,7 +3,7 @@
     android:description="@string/widget_description"
     android:initialLayout="@layout/widget_netnot"
     android:minWidth="250dp"
-    android:minHeight="110dp"
+    android:minHeight="120dp"
     android:resizeMode="horizontal|vertical"
     android:targetCellWidth="4"
     android:targetCellHeight="2"

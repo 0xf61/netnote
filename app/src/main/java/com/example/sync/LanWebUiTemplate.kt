@@ -482,8 +482,8 @@ object LanWebUiTemplate {
       <div class="brand"><span class="dot"></span>NetNot</div>
       <span class="alias-pill">$safeAlias</span>
     </div>
-    <p class="unlock-sub">Notlarını bu tarayıcıda çözmek için 12 kelimelik anahtarını gir.</p>
-    <textarea id="phraseInput" class="phrase-input" rows="3" placeholder="12 kelime..." onkeydown="if(event.key==='Enter'){event.preventDefault();unlockVault();}"></textarea>
+    <p class="unlock-sub">QR kod / tek tıkla linkle otomatik açılır. Manuel giriş için 12 kelimelik kurtarma anahtarını gir.</p>
+    <textarea id="phraseInput" class="phrase-input" rows="3" placeholder="12 kelime (opsiyonel manuel giriş)..." onkeydown="if(event.key==='Enter'){event.preventDefault();unlockVault();}"></textarea>
     <button class="btn-primary" id="unlockBtn" onclick="unlockVault()">Kilidi Aç</button>
     <div class="status-line" id="unlockStatus"></div>
   </div>
@@ -608,6 +608,11 @@ function b64ToBytes(b64) {
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+}
+function b64UrlToBytes(b64u) {
+  let s = b64u.replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4 !== 0) s += "=";
+  return b64ToBytes(s);
 }
 function bytesToB64(bytes) {
   let bin = "";
@@ -943,6 +948,77 @@ async function decryptJson(b64) {
   }
 }
 
+async function importDirectRawKey(keyBytes) {
+  rawKeyBytes = keyBytes;
+  if (useSubtle) {
+    try {
+      subtleKey = await crypto.subtle.importKey("raw", rawKeyBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+      const fpHash = new Uint8Array(await crypto.subtle.digest("SHA-256", rawKeyBytes));
+      return bytesToHexUpper(fpHash.subarray(0, 8));
+    } catch (_) {
+      useSubtle = false;
+      subtleKey = null;
+    }
+  }
+  const fpHash = sha256(rawKeyBytes);
+  return bytesToHexUpper(fpHash.subarray(0, 8));
+}
+
+async function openUnlockedWorkspace() {
+  document.getElementById("unlockCard").classList.add("hidden");
+  document.getElementById("vaultArea").classList.remove("hidden");
+  await refreshBlobs();
+  if (decodedItems.length > 0 && !editingItemId) {
+    loadItemIntoEditor(decodedItems[0], false);
+  }
+}
+
+async function tryAutoUnlockFromHash() {
+  const rawHash = (window.location.hash || "").replace(/^#/, "");
+  if (!rawHash) return;
+  const params = new URLSearchParams(rawHash);
+  const keyParam = (params.get("key") || "").trim();
+  if (!keyParam) return;
+
+  // Scrub the secret key immediately from the browser URL bar/history
+  try {
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+  } catch (_) {}
+
+  const statusEl = document.getElementById("unlockStatus");
+  const btn = document.getElementById("unlockBtn");
+  try {
+    btn.disabled = true;
+    statusEl.className = "status-line";
+    statusEl.textContent = "QR anahtarı doğrulanıyor...";
+
+    let derivedFp = "";
+    if (keyParam.startsWith("v1.")) {
+      const keyBytes = b64UrlToBytes(keyParam.slice(3));
+      if (keyBytes.length !== 32) throw new Error("Geçersiz anahtar uzunluğu");
+      derivedFp = await importDirectRawKey(keyBytes);
+    } else {
+      const phrase = normPhrase(decodeURIComponent(keyParam));
+      derivedFp = await deriveMasterKey(phrase, null);
+    }
+
+    if (EXPECTED_FP && EXPECTED_FP !== "LOCKED" && derivedFp !== EXPECTED_FP) {
+      btn.disabled = false;
+      statusEl.className = "status-line err";
+      statusEl.textContent = "QR anahtarı bu kasayla uyuşmadı.";
+      return;
+    }
+
+    statusEl.className = "status-line ok";
+    statusEl.textContent = "Kasa açıldı";
+    await openUnlockedWorkspace();
+  } catch (_) {
+    btn.disabled = false;
+    statusEl.className = "status-line err";
+    statusEl.textContent = "QR anahtarı okunamadı — 12 kelimeyle açabilirsiniz.";
+  }
+}
+
 /* ===== Notesnook-Style Workspace Logic ===== */
 async function unlockVault() {
   const statusEl = document.getElementById("unlockStatus");
@@ -970,18 +1046,17 @@ async function unlockVault() {
       return;
     }
 
-    document.getElementById("unlockCard").classList.add("hidden");
-    document.getElementById("vaultArea").classList.remove("hidden");
-    await refreshBlobs();
-    if (decodedItems.length > 0 && !editingItemId) {
-      loadItemIntoEditor(decodedItems[0], false);
-    }
+    await openUnlockedWorkspace();
   } catch (err) {
     btn.disabled = false;
     statusEl.className = "status-line err";
     statusEl.textContent = "Çözme hatası.";
   }
 }
+
+window.addEventListener("DOMContentLoaded", () => {
+  tryAutoUnlockFromHash();
+});
 
 function setSyncVisual(ok, text) {
   const dot = document.getElementById("statusDot");

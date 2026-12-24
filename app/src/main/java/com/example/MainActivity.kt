@@ -44,9 +44,10 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Power-button long-press (Android Digital Assistant / Essential Key) only.
-     * Single-tap, double-tap, and multi-key combos are intentionally disabled.
+     * Handles dedicated Assist / Voice Assist hardware key long-press.
+     * Volume Up/Down keys are never intercepted so normal system volume always works.
      */
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         val isAssistKey = code == KeyEvent.KEYCODE_ASSIST || code == KeyEvent.KEYCODE_VOICE_ASSIST

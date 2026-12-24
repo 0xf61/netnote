@@ -46,10 +46,14 @@ object LocalAiEngine {
         "kişisel" to listOf("ev", "aile", "tatil", "seyahat", "kitap", "günlük")
     )
 
-    private val actionHints = listOf(
-        "yap", "gönder", "ara", "hazırla", "kontrol", "bitir", "öde", "planla",
-        "hatırla", "unutma", "randevu", "toplantı", "teslim", "al", "yaz",
-        "todo", "call", "send", "buy", "finish", "check", "review", "pay"
+    private val exactActionWords = setOf(
+        "yap", "ara", "öde", "ode", "al", "todo", "call", "send", "buy", "pay"
+    )
+
+    private val actionStemHints = listOf(
+        "gönder", "gonder", "hazırla", "hazirla", "kontrol et", "bitir", "planla",
+        "hatırla", "hatirla", "unutma", "randevu", "toplantı", "toplanti", "teslim",
+        "finish", "review", "submit", "remind"
     )
 
     private val highPriorityHints = listOf("acil", "hemen", "kritik", "önemli", "urgent", "asap")
@@ -71,14 +75,24 @@ object LocalAiEngine {
             }
             addAll(extractTasksAndDates(merged))
         }.distinctBy { it.title.lowercase(trLocale) }.take(8)
-        val mergedSummary = if (structured.shouldAutoCreateTaskAndCalendar) {
+        val mergedSummary = if (structured.shouldAutoCreateTaskAndCalendar || structured.detailLines.isNotEmpty()) {
             structured.structuredDetails
         } else {
             summarize(title, content)
         }
+        val filteredTags = (structured.tags + suggestTags(title, content))
+            .filterNot { tag ->
+                !structured.shouldAutoCreateTaskAndCalendar &&
+                    (tag.equals("task", ignoreCase = true) ||
+                        tag.equals("görev", ignoreCase = true) ||
+                        tag.equals("gorev", ignoreCase = true) ||
+                        tag.equals("etkinlik", ignoreCase = true))
+            }
+            .distinct()
+            .take(5)
         return LocalAiAnalysis(
             summary = mergedSummary,
-            suggestedTags = (structured.tags + suggestTags(title, content)).distinct().take(5),
+            suggestedTags = filteredTags,
             extractedActions = actions,
             readingTimeSeconds = readSec,
             wordCount = words.size
@@ -154,9 +168,9 @@ object LocalAiEngine {
             val lower = trimmed.lowercase(trLocale)
             val isChecklist = trimmed.startsWith("- [ ]") || trimmed.startsWith("* [ ]")
             val isPrefix = lower.startsWith("todo:") || lower.startsWith("görev:")
-            val hasHint = actionHints.any { hint ->
-                lower.split(Regex("[^\\p{L}0-9]+")).any { w -> w == hint || w.startsWith(hint) }
-            }
+            val lineWords = lower.split(Regex("[^\\p{L}0-9]+")).filter { it.isNotBlank() }
+            val hasHint = lineWords.any { it in exactActionWords } ||
+                actionStemHints.any { stem -> lower.contains(stem) }
 
             if (isChecklist || isPrefix || hasHint) {
                 val clean = trimmed
@@ -185,27 +199,27 @@ object LocalAiEngine {
         var foundDay = false
 
         when {
-            lowerText.contains("bugün") || lowerText.contains("today") -> foundDay = true
-            lowerText.contains("yarın") || lowerText.contains("tomorrow") -> {
+            Regex("""\b(bugün|bugun|today)\b""").containsMatchIn(lowerText) -> foundDay = true
+            Regex("""\b(yarın|yarin|tomorrow)\b""").containsMatchIn(lowerText) -> {
                 cal.add(Calendar.DAY_OF_YEAR, 1)
                 foundDay = true
             }
-            lowerText.contains("haftaya") || lowerText.contains("next week") -> {
+            Regex("""\b(haftaya|next week)\b""").containsMatchIn(lowerText) -> {
                 cal.add(Calendar.DAY_OF_YEAR, 7)
                 foundDay = true
             }
             else -> {
                 val days = listOf(
                     "pazartesi" to Calendar.MONDAY, "monday" to Calendar.MONDAY,
-                    "salı" to Calendar.TUESDAY, "tuesday" to Calendar.TUESDAY,
-                    "çarşamba" to Calendar.WEDNESDAY, "wednesday" to Calendar.WEDNESDAY,
-                    "perşembe" to Calendar.THURSDAY, "thursday" to Calendar.THURSDAY,
+                    "salı" to Calendar.TUESDAY, "sali" to Calendar.TUESDAY, "tuesday" to Calendar.TUESDAY,
+                    "çarşamba" to Calendar.WEDNESDAY, "carsamba" to Calendar.WEDNESDAY, "wednesday" to Calendar.WEDNESDAY,
+                    "perşembe" to Calendar.THURSDAY, "persembe" to Calendar.THURSDAY, "thursday" to Calendar.THURSDAY,
                     "cuma" to Calendar.FRIDAY, "friday" to Calendar.FRIDAY,
                     "cumartesi" to Calendar.SATURDAY, "saturday" to Calendar.SATURDAY,
                     "pazar" to Calendar.SUNDAY, "sunday" to Calendar.SUNDAY
                 )
                 for ((name, dow) in days) {
-                    if (lowerText.contains(name)) {
+                    if (Regex("""\b$name\b""").containsMatchIn(lowerText)) {
                         var shift = dow - cal.get(Calendar.DAY_OF_WEEK)
                         if (shift <= 0) shift += 7
                         cal.add(Calendar.DAY_OF_YEAR, shift)
@@ -216,10 +230,15 @@ object LocalAiEngine {
             }
         }
 
-        val clockMatch = Regex("([01]?\\d|2[0-3]):([0-5]\\d)").find(lowerText)
-        if (clockMatch != null) {
-            cal.set(Calendar.HOUR_OF_DAY, clockMatch.groupValues[1].toInt())
-            cal.set(Calendar.MINUTE, clockMatch.groupValues[2].toInt())
+        // Only treat a clock time without a day word as a scheduled time if preceded by an explicit cue (saat/@/at),
+        // so Android status bar clocks (e.g. "14:17") or table numbers NEVER create false deadlines.
+        val cuedClockMatch = Regex("""(?:saat\s+|@\s*|\bat\s+)([01]?\d|2[0-3])[:.]([0-5]\d)\b""").find(lowerText)
+        val bareClockMatch = if (foundDay) Regex("""\b([01]?\d|2[0-3]):([0-5]\d)\b""").find(lowerText) else null
+        val chosenClock = cuedClockMatch ?: bareClockMatch
+
+        if (chosenClock != null) {
+            cal.set(Calendar.HOUR_OF_DAY, chosenClock.groupValues[1].toInt())
+            cal.set(Calendar.MINUTE, chosenClock.groupValues[2].toInt())
             cal.set(Calendar.SECOND, 0)
             cal.set(Calendar.MILLISECOND, 0)
             return cal.timeInMillis
@@ -245,7 +264,9 @@ object LocalAiEngine {
             appendLine()
             lines.forEach { line ->
                 val lower = line.lowercase(trLocale)
-                val isAction = actionHints.any { lower.contains(it) }
+                val lineWords = lower.split(Regex("[^\\p{L}0-9]+")).filter { it.isNotBlank() }
+                val isAction = lineWords.any { it in exactActionWords } ||
+                    actionStemHints.any { stem -> lower.contains(stem) }
                 appendLine(if (isAction) "- [ ] $line" else "- $line")
             }
             val tags = suggestTags(heading, text, limit = 3)

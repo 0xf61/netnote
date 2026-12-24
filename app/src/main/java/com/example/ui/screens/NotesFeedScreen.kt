@@ -142,6 +142,7 @@ fun NotesFeedScreen(
     feedFilter: FeedFilter,
     selectedTag: String?,
     availableTags: List<String>,
+    availableSources: List<String> = emptyList(),
     searchQuery: String,
     playbackState: AudioPlaybackState,
     onToggleGridView: () -> Unit,
@@ -156,6 +157,7 @@ fun NotesFeedScreen(
     onTagClick: (String) -> Unit,
     onSearchChange: (String) -> Unit,
     onItemClick: (VaultItem) -> Unit,
+    onTaskClick: (VaultItem) -> Unit = onItemClick,
     onItemDoubleTap: (VaultItem) -> Unit,
     onToggleTaskComplete: (VaultItem) -> Unit,
     onTogglePin: (VaultItem) -> Unit,
@@ -226,14 +228,12 @@ fun NotesFeedScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Unified tag-based filter counts for pill bar
+    // Clean Essential Space filter counts for horizontal CAPTURES pill bar
     val filterCounts = remember(allSpaceItems) {
         mapOf(
             FeedFilter.ALL to allSpaceItems.size,
-            FeedFilter.TASKS to allSpaceItems.count { it.isTaskNote },
-            FeedFilter.PEOPLE to allSpaceItems.count { it.isPersonNote },
-            FeedFilter.IMAGES to allSpaceItems.count { it.hasImageAttachment },
-            FeedFilter.VOICE to allSpaceItems.count { !it.audioFileName.isNullOrBlank() || it.type == VaultItemType.VOICE }
+            FeedFilter.NOTES to allSpaceItems.count { !it.isTaskNote || it.hasImageAttachment },
+            FeedFilter.TASKS to allSpaceItems.count { it.isTaskNote }
         )
     }
 
@@ -545,16 +545,56 @@ fun NotesFeedScreen(
                     }
                 }
 
-                // Dynamic user tag pills seamlessly integrated after built-in tag filters
+                // Source app filter pills (e.g. Kuveyt Türk, Mesajlar)
+                items(availableSources.take(5)) { source ->
+                    val isSourceActive = selectedTag.equals(source, ignoreCase = true)
+                    val sourceCount = allSpaceItems.count { it.sourceAppName.equals(source, ignoreCase = true) }
+                    Surface(
+                        onClick = {
+                            if (feedFilter != FeedFilter.ALL) onFilterChange(FeedFilter.ALL)
+                            onTagClick(source)
+                        },
+                        shape = CircleShape,
+                        color = if (isSourceActive) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surface
+                    ) {
+                        Text(
+                            text = buildAnnotatedString {
+                                append(source)
+                                if (sourceCount > 0) {
+                                    append(" ")
+                                    withStyle(
+                                        SpanStyle(
+                                            fontSize = 10.sp,
+                                            baselineShift = BaselineShift.Superscript
+                                        )
+                                    ) {
+                                        append(sourceCount.toString())
+                                    }
+                                }
+                            },
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = if (isSourceActive) FontWeight.SemiBold else FontWeight.Medium,
+                                fontSize = 13.5.sp
+                            ),
+                            color = if (isSourceActive) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                // Dynamic user tag pills seamlessly integrated after source pills
                 val extraTags = availableTags.filterNot { t ->
                     t.equals("task", true) || t.equals("görev", true) || t.equals("gorev", true) ||
-                        t.equals("kişi", true) || t.equals("kisi", true) || t.equals("person", true)
+                        availableSources.any { s -> s.equals(t, ignoreCase = true) }
                 }
                 items(extraTags.take(6)) { tag ->
-                    val isTagActive = selectedTag == tag
+                    val isTagActive = selectedTag.equals(tag, ignoreCase = true)
                     val tagCount = allSpaceItems.count { it.tags.any { t -> t.equals(tag, ignoreCase = true) } }
                     Surface(
-                        onClick = { onTagClick(tag) },
+                        onClick = {
+                            if (feedFilter != FeedFilter.ALL) onFilterChange(FeedFilter.ALL)
+                            onTagClick(tag)
+                        },
                         shape = CircleShape,
                         color = if (isTagActive) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surface
                     ) {
@@ -810,13 +850,17 @@ fun NotesFeedScreen(
                         allSpaceItems = allSpaceItems,
                         selectedIds = selectedIds,
                         isSelectionMode = isSelectionMode,
-                        onItemClick = { item ->
-                            if (isSelectionMode) toggleSelect(item.id) else onItemClick(item)
+                        onTaskClick = { item ->
+                            if (isSelectionMode) toggleSelect(item.id) else onTaskClick(item)
                         },
                         onItemLongPress = { item -> toggleSelect(item.id) },
                         onToggleTaskComplete = onToggleTaskComplete,
                         onCreateObject = onCreateObject,
-                        onOpenFullCalendar = onOpenCalendarShortcut,
+                        onOpenAllTasks = {
+                            if (selectedTag != null) onTagClick(selectedTag)
+                            onFilterChange(FeedFilter.TASKS)
+                            coroutineScope.launch { pagerState.animateScrollToPage(1) }
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else if (isGridView) {
@@ -1098,8 +1142,11 @@ fun NotesFeedScreen(
 }
 
 /**
- * Clean Open Essentials + Google Keep rounded tile card (`20.dp` radius, airy typography,
- * full-bleed screenshot preview when an image exists, inline #task checklist & multi-select state).
+ * Minimalist Essential Space matte dark capture card:
+ * - Clean rounded screenshot preview (no overlay clutter)
+ * - Clean title (`item.displayHeadline`) underneath
+ * - Subtle 2-line preview only for text-only notes
+ * - Zero cluttered tag/date/source footers
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1121,11 +1168,16 @@ private fun OpenEssentialsMasonryCard(
     }
     val hasImage = thumbBitmap != null
 
-    val previewLines = remember(item.content) {
-        item.content.lines()
-            .map { it.trim() }
-            .filter { it.isNotBlank() && !it.startsWith("```") && !it.startsWith("![") }
-            .take(5)
+    val cardHeadline = remember(item.id, item.aiHeadline, item.title, item.content) {
+        item.displayHeadline
+    }
+    val subtleTextSnippet = remember(item.content, cardHeadline, hasImage) {
+        if (hasImage) "" else item.userNoteText
+            .lines()
+            .map { it.trim().removePrefix("- [ ] ").removePrefix("- [x] ").removePrefix("- ").removePrefix("# ") }
+            .filter { it.isNotBlank() && !it.equals(cardHeadline, ignoreCase = true) }
+            .take(2)
+            .joinToString("\n")
     }
 
     Surface(
@@ -1142,269 +1194,123 @@ private fun OpenEssentialsMasonryCard(
         color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
         border = when {
             isSelected -> BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary)
-            item.isPinned -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
             else -> null
         }
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Full-bleed rounded Screenshot / Capture preview (like Open Essentials right card!)
-            if (thumbBitmap != null) {
-                Box(
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Clean full-bleed screenshot preview with zero overlaid badges
+                if (thumbBitmap != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 128.dp, max = 210.dp)
+                            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                            .background(MaterialTheme.colorScheme.background)
+                    ) {
+                        Image(
+                            bitmap = thumbBitmap.asImageBitmap(),
+                            contentDescription = "Yakalama önizlemesi",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 120.dp, max = 200.dp)
-                        .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                        .background(MaterialTheme.colorScheme.background)
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Image(
-                        bitmap = thumbBitmap.asImageBitmap(),
-                        contentDescription = "Yakalama önizlemesi",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    if (!item.sourceAppName.isNullOrBlank()) {
-                        Surface(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(8.dp)
-                                .testTag("card_source_app_${item.id}"),
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.72f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Apps,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFFC107),
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Text(
-                                    text = item.sourceAppName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                    if (item.isPinned) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(8.dp)
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.6f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.PushPin,
-                                contentDescription = "Sabitli",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (item.isPinned && !hasImage && !isSelectionMode) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.PushPin,
-                            contentDescription = "Sabitli",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
-
-                // Title row (with inline tappable checkbox for #task Notes)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (item.isTaskNote) {
-                        Icon(
-                            imageVector = if (item.isCompleted) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
-                            contentDescription = "Görevi tamamla",
-                            tint = if (item.isCompleted) PhosphorGreen else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .padding(top = 1.dp)
-                                .size(19.dp)
-                                .clickable { onToggleComplete() }
-                        )
-                    }
                     Text(
-                        text = item.title.ifBlank {
-                            previewLines.firstOrNull()?.replace(Regex("^[#>*\\-\\s]+"), "") ?: "Not"
-                        },
+                        text = cardHeadline,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 15.sp,
-                            lineHeight = 20.sp,
-                            textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None
+                            fontSize = 14.5.sp,
+                            lineHeight = 19.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            textDecoration = if (item.isTaskNote && item.isCompleted) TextDecoration.LineThrough else TextDecoration.None
                         ),
-                        color = if (item.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                        maxLines = if (hasImage) 2 else 4,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        color = if (item.isTaskNote && item.isCompleted) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = if (hasImage) 2 else 3,
+                        overflow = TextOverflow.Ellipsis
                     )
-                }
 
-                // Body preview lines (only if distinct from title)
-                val bodyPreview = previewLines
-                    .filterNot { it.equals(item.title, ignoreCase = true) }
-                    .take(if (hasImage) 2 else 4)
-                if (bodyPreview.isNotEmpty() && !hasImage) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        bodyPreview.forEach { line ->
-                            val cleanLine = line
-                                .removePrefix("- [ ] ").removePrefix("- [x] ").removePrefix("- [X] ")
-                                .removePrefix("- ").removePrefix("* ").removePrefix("# ").removePrefix("## ").removePrefix("> ")
-                            val prefix = when {
-                                line.startsWith("- [x]", true) -> "☑ "
-                                line.startsWith("- [ ]") -> "☐ "
-                                line.startsWith("- ") || line.startsWith("* ") -> "• "
-                                else -> ""
-                            }
-                            Text(
-                                text = prefix + cleanLine,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                    if (subtleTextSnippet.isNotBlank()) {
+                        Text(
+                            text = subtleTextSnippet,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 12.5.sp,
+                                lineHeight = 17.5.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                }
 
-                // Voice Quick-Play Pill
-                if (item.audioFileName != null) {
-                    Surface(
-                        onClick = onToggleAudio,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.background
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    if (!hasImage && item.audioFileName != null) {
+                        Surface(
+                            onClick = onToggleAudio,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.background
                         ) {
-                            Icon(
-                                imageVector = if (isPlayingThis) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = if (isPlayingThis) "Durdur" else "Oynat",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Icon(
-                                imageVector = Icons.Filled.GraphicEq,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "${item.audioDurationSec}s",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                // Subtle Source App, Due Date, or Tag footer (only when useful)
-                val showSourceInFooter = !hasImage && !item.sourceAppName.isNullOrBlank()
-                if (showSourceInFooter || item.dueDateMillis != null || item.tags.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (showSourceInFooter) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                modifier = Modifier.testTag("card_source_app_${item.id}")
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Apps,
-                                    contentDescription = null,
+                                    imageVector = if (isPlayingThis) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    contentDescription = if (isPlayingThis) "Durdur" else "Oynat",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(11.dp)
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.GraphicEq,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = item.sourceAppName!!,
+                                    text = "${item.audioDurationSec}s",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                        }
-                        item.dueDateMillis?.let { due ->
-                            Text(
-                                text = dateFmt.format(Date(due)),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        item.tags.take(2).forEach { tag ->
-                            Text(
-                                text = "#$tag",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
                 }
             }
-        }
 
-        // Top-right selection badge overlay during multi-select mode
-        if (isSelectionMode) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isSelected) MaterialTheme.colorScheme.primary
-                        else Color.Black.copy(alpha = 0.55f)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isSelected) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = "Seçili",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(15.dp)
-                    )
+            // Top-right selection badge overlay during multi-select mode
+            if (isSelectionMode) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isSelected) MaterialTheme.colorScheme.primary
+                            else Color.Black.copy(alpha = 0.55f)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = "Seçili",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
                 }
             }
-        }
         }
     }
 }

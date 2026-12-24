@@ -43,7 +43,9 @@ data class NetNotSettings(
     val activeLocalAiModelId: String = "builtin-heuristic",
     val widgetPrivacyMask: Boolean = false,
     val lastSyncTimestamp: Long = 0L,
-    val deviceAlias: String = android.os.Build.MODEL ?: "NetNot-Device"
+    val deviceAlias: String = android.os.Build.MODEL ?: "NetNot-Device",
+    val savedPeersJson: String = "[]",
+    val volumeUpEssentialKeyEnabled: Boolean = true
 )
 
 class VaultPreferences(private val context: Context) {
@@ -73,6 +75,8 @@ class VaultPreferences(private val context: Context) {
         val WIDGET_PRIVACY_MASK = booleanPreferencesKey("widget_privacy_mask")
         val LAST_SYNC_TS = longPreferencesKey("last_sync_ts")
         val DEVICE_ALIAS = stringPreferencesKey("device_alias")
+        val SAVED_PEERS_JSON = stringPreferencesKey("saved_lan_peers_json")
+        val VOLUME_UP_ESSENTIAL_KEY = booleanPreferencesKey("volume_up_essential_key_enabled")
     }
 
     val settingsFlow: Flow<NetNotSettings> = context.netNotDataStore.data.map { prefs ->
@@ -114,7 +118,9 @@ class VaultPreferences(private val context: Context) {
             activeLocalAiModelId = prefs[Keys.ACTIVE_LOCAL_AI_MODEL] ?: "builtin-heuristic",
             widgetPrivacyMask = prefs[Keys.WIDGET_PRIVACY_MASK] ?: false,
             lastSyncTimestamp = prefs[Keys.LAST_SYNC_TS] ?: 0L,
-            deviceAlias = prefs[Keys.DEVICE_ALIAS] ?: (android.os.Build.MODEL ?: "NetNot-Device")
+            deviceAlias = prefs[Keys.DEVICE_ALIAS] ?: (android.os.Build.MODEL ?: "NetNot-Device"),
+            savedPeersJson = prefs[Keys.SAVED_PEERS_JSON] ?: "[]",
+            volumeUpEssentialKeyEnabled = prefs[Keys.VOLUME_UP_ESSENTIAL_KEY] ?: true
         )
     }
 
@@ -228,5 +234,13 @@ class VaultPreferences(private val context: Context) {
 
     suspend fun setDeviceAlias(alias: String) {
         context.netNotDataStore.edit { it[Keys.DEVICE_ALIAS] = alias.trim().ifEmpty { "NetNot-Device" } }
+    }
+
+    suspend fun savePeersJson(json: String) {
+        context.netNotDataStore.edit { it[Keys.SAVED_PEERS_JSON] = json }
+    }
+
+    suspend fun setVolumeUpEssentialKeyEnabled(enabled: Boolean) {
+        context.netNotDataStore.edit { it[Keys.VOLUME_UP_ESSENTIAL_KEY] = enabled }
     }
 }

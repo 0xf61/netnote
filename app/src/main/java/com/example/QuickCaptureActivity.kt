@@ -21,6 +21,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +53,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +78,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -115,6 +121,12 @@ import kotlinx.coroutines.withContext
 private val EssentialAccentGold = Color(0xFFFFC107)
 private val EssentialAccentOrange = Color(0xFFFF6611)
 
+private enum class QuickCaptureTypeMode {
+    AUTO,
+    FORCE_NOTE,
+    FORCE_TASK
+}
+
 /**
  * Essential Space-inspired system-wide Quick Capture Overlay Activity.
  *
@@ -134,6 +146,8 @@ class QuickCaptureActivity : ComponentActivity() {
     companion object {
         const val ACTION_ASSIST_OVERLAY = "com.example.ACTION_ASSIST_OVERLAY"
         const val EXTRA_ASSIST_SESSION_ID = "extra_assist_session_id"
+        const val EXTRA_HOLD_VOICE_ACTIVE = "extra_hold_voice_active"
+        const val EXTRA_REQUEST_MIC_PERMISSION = "extra_request_mic_permission"
     }
 
     private lateinit var crypto: VaultCryptoManager
@@ -142,15 +156,24 @@ class QuickCaptureActivity : ComponentActivity() {
     private lateinit var voiceManager: VoiceCaptureManager
 
     private var isHardwareKeyHeldForVoice = false
-    private var activeAssistSessionId: Long? = null
+    private var activeSubmitCapture: ((String) -> Unit)? = null
+    private val activeAssistSessionIdState = mutableStateOf<Long?>(null)
+    private val assistLaunchNonceState = mutableStateOf(0L)
+    private var latestLaunchIntent: Intent? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val newSid = intent.getLongExtra(EXTRA_ASSIST_SESSION_ID, -1L)
-        if (newSid > 0L) {
-            activeAssistSessionId = newSid
-        }
+        latestLaunchIntent = intent
+        val newSid = intent.getLongExtra(EXTRA_ASSIST_SESSION_ID, -1L).takeIf { it > 0L }
+        activeAssistSessionIdState.value = newSid
+        assistLaunchNonceState.value = System.nanoTime()
+        AssistCaptureBridge.markOverlayVisible(newSid)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AssistCaptureBridge.markOverlayVisible(activeAssistSessionIdState.value)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -185,38 +208,93 @@ class QuickCaptureActivity : ComponentActivity() {
 
         val openDirectMarkup = intent?.getStringExtra(NetNotWidgetProvider.EXTRA_LAUNCH_ACTION) == "ACTION_SCREENSHOT_MARKUP"
         val incomingSessionId = intent?.getLongExtra(EXTRA_ASSIST_SESSION_ID, -1L)?.takeIf { it > 0L }
-        activeAssistSessionId = incomingSessionId
+        val requestMicOnStart = intent?.getBooleanExtra(EXTRA_REQUEST_MIC_PERMISSION, false) == true
+        activeAssistSessionIdState.value = incomingSessionId
+        AssistCaptureBridge.markOverlayVisible(incomingSessionId)
+        latestLaunchIntent = intent
         val initialBridgePayload = AssistCaptureBridge.payload.value?.takeIf {
             incomingSessionId == null || it.sessionId == incomingSessionId
         }
         val initialSourceApp = initialBridgePayload?.sourceApp ?: SourceAppResolver.detectForegroundApp(this, intent)
+        val initialAssistContextText = initialBridgePayload?.assistScreenText
+            ?.takeIf { it.isNotBlank() }
+            ?: extractAssistContextText(intent)
 
         setContent {
             val bridgePayload by AssistCaptureBridge.payload.collectAsStateWithLifecycle()
+            val globalHoldVoice by AssistCaptureBridge.holdVoiceState.collectAsStateWithLifecycle()
+            val activeSessionId by activeAssistSessionIdState
+            val assistLaunchNonce by assistLaunchNonceState
             var themeMode by remember { mutableStateOf(AppThemeMode.DARK) }
             var vaultReady by remember { mutableStateOf(false) }
             var showAnnotator by remember { mutableStateOf(openDirectMarkup) }
             var isCapturingScreen by remember { mutableStateOf(false) }
             var capturedFileName by remember { mutableStateOf<String?>(initialBridgePayload?.savedFileName) }
             var capturedBitmap by remember { mutableStateOf<Bitmap?>(initialBridgePayload?.bitmap) }
+            var screenshotErrorMessage by remember { mutableStateOf<String?>(initialBridgePayload?.screenshotErrorMessage) }
             var sourceApp by remember { mutableStateOf<SourceAppInfo?>(initialSourceApp) }
-            var assistScreenText by remember { mutableStateOf(initialBridgePayload?.assistScreenText.orEmpty()) }
+            var assistScreenText by remember { mutableStateOf(initialAssistContextText) }
             var visualAnalysis by remember { mutableStateOf<VisualAiAnalysis?>(null) }
             var isAnalyzingImage by remember { mutableStateOf(false) }
             var savedAudioFile by remember { mutableStateOf<String?>(null) }
             var savedAudioDuration by remember { mutableStateOf(0) }
+            var captureTypeMode by remember { mutableStateOf(QuickCaptureTypeMode.AUTO) }
+            var handledAutoSubmitNonce by remember { mutableStateOf(0L) }
             val voiceState by voiceManager.recordingState.collectAsStateWithLifecycle()
+            val playbackState by voiceManager.playbackState.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
 
-            // Sync silent VoiceInteractionSession screenshot + AssistStructure context reactively
-            LaunchedEffect(bridgePayload) {
-                val p = bridgePayload ?: return@LaunchedEffect
-                if (activeAssistSessionId != null && p.sessionId != activeAssistSessionId) return@LaunchedEffect
-                if (p.bitmap != null && capturedBitmap == null) {
-                    capturedBitmap = p.bitmap
+            val activityMicPermLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) {
+                    voiceManager.startRecording()
                 }
-                if (p.savedFileName != null && capturedFileName == null) {
+            }
+
+            LaunchedEffect(requestMicOnStart) {
+                if (requestMicOnStart &&
+                    ContextCompat.checkSelfPermission(
+                        this@QuickCaptureActivity,
+                        Manifest.permission.RECORD_AUDIO
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    activityMicPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+
+            // Reset overlay state cleanly whenever a new Digital Assistant ACTION_ASSIST intent arrives via onNewIntent()
+            LaunchedEffect(activeSessionId, assistLaunchNonce) {
+                if (activeSessionId == null && assistLaunchNonce == 0L) return@LaunchedEffect
+                val incoming = latestLaunchIntent ?: intent
+                val sid = activeSessionId
+                if (sid != null) {
+                    AssistCaptureBridge.markOverlayVisible(sid)
+                }
+                val p = sid?.let { id -> AssistCaptureBridge.payload.value?.takeIf { it.sessionId == id } }
+                capturedBitmap = p?.bitmap
+                capturedFileName = p?.savedFileName
+                screenshotErrorMessage = p?.screenshotErrorMessage
+                sourceApp = p?.sourceApp ?: SourceAppResolver.detectForegroundApp(this@QuickCaptureActivity, incoming)
+                assistScreenText = p?.assistScreenText?.takeIf { it.isNotBlank() }
+                    ?: extractAssistContextText(incoming)
+                visualAnalysis = null
+                captureTypeMode = QuickCaptureTypeMode.AUTO
+            }
+
+            // Sync silent AccessibilityService / VoiceInteractionSession screenshot + error feedback reactively
+            LaunchedEffect(bridgePayload, activeSessionId) {
+                val p = bridgePayload ?: return@LaunchedEffect
+                if (activeSessionId != null && p.sessionId != activeSessionId) return@LaunchedEffect
+                if (p.bitmap != null) {
+                    capturedBitmap = p.bitmap
+                    screenshotErrorMessage = null
+                }
+                if (p.savedFileName != null) {
                     capturedFileName = p.savedFileName
+                }
+                if (p.screenshotErrorMessage != null && p.bitmap == null) {
+                    screenshotErrorMessage = p.screenshotErrorMessage
                 }
                 if (p.sourceApp != null) {
                     sourceApp = p.sourceApp
@@ -224,6 +302,20 @@ class QuickCaptureActivity : ComponentActivity() {
                 if (p.assistScreenText.isNotBlank()) {
                     assistScreenText = p.assistScreenText
                 }
+            }
+
+            // Auto-save when global Volume Up Tap+Hold voice recording finishes on ACTION_UP
+            LaunchedEffect(globalHoldVoice.autoSubmitNonce, vaultReady) {
+                val nonce = globalHoldVoice.autoSubmitNonce
+                if (!vaultReady || nonce == 0L || nonce == handledAutoSubmitNonce) return@LaunchedEffect
+                if (activeSessionId != null && globalHoldVoice.sessionId != activeSessionId) return@LaunchedEffect
+                handledAutoSubmitNonce = nonce
+                if (!globalHoldVoice.completedAudioFileName.isNullOrBlank()) {
+                    savedAudioFile = globalHoldVoice.completedAudioFileName
+                    savedAudioDuration = globalHoldVoice.completedAudioDurationSec
+                }
+                AssistCaptureBridge.clearGlobalHoldVoice()
+                activeSubmitCapture?.invoke("")
             }
 
             val screenCaptureLauncher = rememberLauncherForActivityResult(
@@ -404,15 +496,28 @@ class QuickCaptureActivity : ComponentActivity() {
                                             sourceAppName = sourceApp?.displayName,
                                             sourceAppPackage = sourceApp?.packageName
                                         )
-                                        val title = caption.trim().ifBlank {
-                                            if (structured.shouldAutoCreateTaskAndCalendar) structured.structuredTitle
-                                            else visualAnalysis?.suggestedTitle ?: "Not"
+                                        val cleanCaption = caption.trim()
+                                        val title = when {
+                                            StructuredAiPipeline.isShortOrGenericUserTitle(cleanCaption) &&
+                                                structured.aiHeadline.isNotBlank() &&
+                                                (structured.shouldAutoCreateTaskAndCalendar || cleanOcr.isNotBlank()) -> structured.aiHeadline
+                                            cleanCaption.isNotBlank() -> cleanCaption
+                                            structured.aiHeadline.isNotBlank() -> structured.aiHeadline
+                                            else -> visualAnalysis?.suggestedTitle ?: "Not"
                                         }
                                         val mergedTags = buildList {
                                             if (structured.shouldAutoCreateTaskAndCalendar) add("task")
                                             addAll(structured.tags)
                                             addAll(objectTags)
+                                        }.filterNot { tag ->
+                                            !structured.shouldAutoCreateTaskAndCalendar && (
+                                                tag.equals("task", ignoreCase = true) ||
+                                                    tag.equals("görev", ignoreCase = true) ||
+                                                    tag.equals("gorev", ignoreCase = true) ||
+                                                    tag.equals("etkinlik", ignoreCase = true)
+                                                )
                                         }.distinct().take(6)
+                                        val resolvedDue = if (structured.shouldAutoCreateTaskAndCalendar) structured.dueDateMillis else null
                                         val saved = repository.saveItem(
                                             VaultItem(
                                                 spaceId = PERSONAL_SPACE_ID,
@@ -422,10 +527,16 @@ class QuickCaptureActivity : ComponentActivity() {
                                                 content = body,
                                                 imageFileName = fileName,
                                                 ocrText = cleanOcr.takeIf { it.isNotBlank() },
-                                                dueDateMillis = structured.dueDateMillis,
-                                                endTimeMillis = structured.endTimeMillis,
+                                                dueDateMillis = resolvedDue,
+                                                endTimeMillis = if (structured.shouldAutoCreateTaskAndCalendar) structured.endTimeMillis else null,
                                                 priority = structured.priority,
                                                 aiSummary = structured.structuredDetails.takeIf { it.isNotBlank() },
+                                                aiHeadline = structured.aiHeadline.takeIf { it.isNotBlank() },
+                                                aiTaskTitle = if (structured.shouldAutoCreateTaskAndCalendar) structured.aiTaskTitle else null,
+                                                aiDetailLines = structured.detailLines,
+                                                aiSectionTitle = structured.sectionTitle.takeIf { it.isNotBlank() },
+                                                aiCopyableLabel = structured.copyableLabel,
+                                                aiCopyableValue = structured.copyableValue,
                                                 tags = mergedTags,
                                                 sourceAppName = sourceApp?.displayName,
                                                 sourceAppPackage = sourceApp?.packageName
@@ -443,27 +554,169 @@ class QuickCaptureActivity : ComponentActivity() {
                     }
 
                     else -> {
+                        val submitHandler: (String) -> Unit = { noteText ->
+                            scope.launch(Dispatchers.Default) {
+                                if (voiceState.isRecording) {
+                                    val (fn, dur) = voiceManager.stopRecording()
+                                    if (fn != null) {
+                                        savedAudioFile = fn
+                                        savedAudioDuration = dur.coerceAtLeast(1)
+                                    }
+                                }
+                                if (!vaultReady) {
+                                    withContext(Dispatchers.Main) { finish() }
+                                    return@launch
+                                }
+                                val trimmedNote = noteText.trim().ifBlank { voiceState.liveTranscript.trim() }
+                                val bmpSnapshot = capturedBitmap
+                                val imgFile = capturedFileName ?: if (bmpSnapshot != null) {
+                                    withContext(Dispatchers.IO) {
+                                        runCatching { AttachmentImageHelper.saveBitmap(this@QuickCaptureActivity, bmpSnapshot) }.getOrNull()
+                                    }
+                                } else null
+                                val audioFile = savedAudioFile
+                                val audioDur = savedAudioDuration
+                                if (trimmedNote.isEmpty() && imgFile == null && audioFile == null && assistScreenText.isBlank()) {
+                                    return@launch
+                                }
+
+                                val ocrBg = listOf(visualAnalysis?.extractedText.orEmpty(), assistScreenText)
+                                    .filter { it.isNotBlank() }
+                                    .distinct()
+                                    .joinToString("\n")
+                                val activeSource = sourceApp
+                                val structured = StructuredAiPipeline.extract(
+                                    title = trimmedNote,
+                                    content = trimmedNote,
+                                    ocrText = ocrBg,
+                                    sourceAppName = activeSource?.displayName,
+                                    sourceAppPackage = activeSource?.packageName
+                                )
+                                val aiAnalysis = if (trimmedNote.isNotBlank()) {
+                                    LocalAiEngine.analyze(trimmedNote, trimmedNote)
+                                } else null
+
+                                val smartTitle = when {
+                                    StructuredAiPipeline.isShortOrGenericUserTitle(trimmedNote) &&
+                                        structured.aiHeadline.isNotBlank() &&
+                                        (structured.shouldAutoCreateTaskAndCalendar || ocrBg.isNotBlank()) -> structured.aiHeadline
+                                    trimmedNote.isNotBlank() -> trimmedNote.lines().first().take(58)
+                                    structured.aiHeadline.isNotBlank() -> structured.aiHeadline
+                                    structured.shouldAutoCreateTaskAndCalendar -> structured.structuredTitle
+                                    !visualAnalysis?.suggestedTitle.isNullOrBlank() -> visualAnalysis!!.suggestedTitle
+                                    audioFile != null -> "Sesli Not (${audioDur}s)"
+                                    activeSource != null -> "${activeSource.displayName} Notu"
+                                    else -> "Not"
+                                }
+
+                                val body = buildString {
+                                    if (imgFile != null) {
+                                        append("![image]($imgFile)")
+                                    }
+                                    if (trimmedNote.isNotBlank()) {
+                                        if (isNotEmpty()) appendLine()
+                                        append(trimmedNote)
+                                    }
+                                }.trim()
+
+                                val shouldSaveAsTask = when (captureTypeMode) {
+                                    QuickCaptureTypeMode.FORCE_NOTE -> false
+                                    QuickCaptureTypeMode.FORCE_TASK -> true
+                                    QuickCaptureTypeMode.AUTO -> structured.shouldAutoCreateTaskAndCalendar
+                                }
+
+                                val tags = buildList {
+                                    if (shouldSaveAsTask) add("task")
+                                    structured.tags.forEach { add(it) }
+                                    aiAnalysis?.suggestedTags?.forEach { add(it) }
+                                    visualAnalysis?.suggestedTags?.forEach { add(it) }
+                                    if (audioFile != null) add("ses")
+                                }.filterNot {
+                                    !shouldSaveAsTask && (
+                                        it.equals("task", true) ||
+                                            it.equals("görev", true) ||
+                                            it.equals("gorev", true) ||
+                                            it.equals("etkinlik", true)
+                                        )
+                                }.distinct().take(6)
+
+                                val resolvedDue = if (shouldSaveAsTask) {
+                                    structured.dueDateMillis
+                                        ?: aiAnalysis?.extractedActions?.firstOrNull()?.dueDateMillis
+                                } else {
+                                    null
+                                }
+
+                                val saved = repository.saveItem(
+                                    VaultItem(
+                                        spaceId = PERSONAL_SPACE_ID,
+                                        type = VaultItemType.NOTE,
+                                        pageIcon = "",
+                                        title = smartTitle,
+                                        content = body,
+                                        imageFileName = imgFile,
+                                        ocrText = ocrBg.takeIf { it.isNotBlank() },
+                                        audioFileName = audioFile,
+                                        audioDurationSec = audioDur,
+                                        dueDateMillis = resolvedDue,
+                                        endTimeMillis = if (shouldSaveAsTask && resolvedDue != null) {
+                                            structured.endTimeMillis ?: (resolvedDue + 45L * 60L * 1000L)
+                                        } else null,
+                                        priority = structured.priority,
+                                        aiSummary = structured.structuredDetails.takeIf { it.isNotBlank() }
+                                            ?: aiAnalysis?.summary?.takeIf { it.isNotBlank() },
+                                        aiHeadline = structured.aiHeadline.takeIf { it.isNotBlank() },
+                                        aiTaskTitle = if (shouldSaveAsTask) structured.aiTaskTitle.ifBlank { smartTitle } else null,
+                                        aiDetailLines = structured.detailLines,
+                                        aiSectionTitle = structured.sectionTitle.takeIf { it.isNotBlank() },
+                                        aiCopyableLabel = structured.copyableLabel,
+                                        aiCopyableValue = structured.copyableValue,
+                                        sourceAppName = activeSource?.displayName,
+                                        sourceAppPackage = activeSource?.packageName,
+                                        tags = tags
+                                    )
+                                )
+                                runBackgroundAiAndToast(
+                                    saved = saved,
+                                    ocrText = ocrBg,
+                                    allowAutoTaskPromotion = captureTypeMode != QuickCaptureTypeMode.FORCE_NOTE
+                                )
+                                withContext(Dispatchers.Main) { finish() }
+                            }
+                        }
+                        activeSubmitCapture = submitHandler
+
+                        val isGlobalVoiceLive = globalHoldVoice.isRecording &&
+                            (activeSessionId == null || globalHoldVoice.sessionId == activeSessionId)
+                        val aiSuggestedTask = visualAnalysis?.structured?.shouldAutoCreateTaskAndCalendar == true
+                        val effectiveTaskSelected = when (captureTypeMode) {
+                            QuickCaptureTypeMode.FORCE_NOTE -> false
+                            QuickCaptureTypeMode.FORCE_TASK -> true
+                            QuickCaptureTypeMode.AUTO -> aiSuggestedTask
+                        }
+
                         EssentialSpaceCaptureOverlay(
                             vaultReady = vaultReady,
                             capturedBitmap = capturedBitmap,
+                            screenshotErrorMessage = screenshotErrorMessage,
                             sourceApp = sourceApp,
                             isAnalyzingImage = isAnalyzingImage,
                             visualAnalysis = visualAnalysis,
-                            voiceRecording = voiceState.isRecording,
-                            voiceDurationSec = voiceState.elapsedSeconds,
-                            voiceAmplitudes = voiceState.amplitudeHistory,
+                            isTaskSelected = effectiveTaskSelected,
+                            isAiAutoTaskActive = captureTypeMode == QuickCaptureTypeMode.AUTO && aiSuggestedTask,
+                            onSelectNoteMode = { captureTypeMode = QuickCaptureTypeMode.FORCE_NOTE },
+                            onSelectTaskMode = { captureTypeMode = QuickCaptureTypeMode.FORCE_TASK },
+                            voiceRecording = voiceState.isRecording || isGlobalVoiceLive,
+                            voiceDurationSec = if (isGlobalVoiceLive) globalHoldVoice.elapsedSeconds else voiceState.elapsedSeconds,
+                            voiceAmplitudes = if (isGlobalVoiceLive) globalHoldVoice.amplitudeHistory else voiceState.amplitudeHistory,
+                            isGlobalHoldVoice = isGlobalVoiceLive,
                             hasRecordedAudio = savedAudioFile != null,
                             recordedAudioDuration = savedAudioDuration,
+                            isAudioPreviewPlaying = playbackState.isPlaying && playbackState.playingFileName == savedAudioFile,
                             onRequestScreenshot = requestSystemScreenshot,
                             onOpenMarkupEditor = { showAnnotator = true },
-                            onToggleVoiceRecording = {
-                                if (voiceState.isRecording) {
-                                    val (fileName, durationSec) = voiceManager.stopRecording()
-                                    if (fileName != null && durationSec >= 1) {
-                                        savedAudioFile = fileName
-                                        savedAudioDuration = durationSec
-                                    }
-                                } else if (ContextCompat.checkSelfPermission(
+                            onStartVoiceRecording = {
+                                if (ContextCompat.checkSelfPermission(
                                         this,
                                         Manifest.permission.RECORD_AUDIO
                                     ) == PackageManager.PERMISSION_GRANTED
@@ -471,99 +724,24 @@ class QuickCaptureActivity : ComponentActivity() {
                                     voiceManager.startRecording()
                                 }
                             },
+                            onStopVoiceRecording = {
+                                if (voiceState.isRecording) {
+                                    val (fileName, durationSec) = voiceManager.stopRecording()
+                                    if (fileName != null && durationSec >= 1) {
+                                        savedAudioFile = fileName
+                                        savedAudioDuration = durationSec
+                                    }
+                                }
+                            },
+                            onToggleAudioPreview = {
+                                savedAudioFile?.let { voiceManager.togglePlayback(it) }
+                            },
                             onClearRecordedAudio = {
+                                voiceManager.stopPlayback()
                                 savedAudioFile = null
                                 savedAudioDuration = 0
                             },
-                            onSubmitCapture = { noteText ->
-                                scope.launch(Dispatchers.Default) {
-                                    if (voiceState.isRecording) {
-                                        val (fn, dur) = voiceManager.stopRecording()
-                                        if (fn != null && dur >= 1) {
-                                            savedAudioFile = fn
-                                            savedAudioDuration = dur
-                                        }
-                                    }
-                                    if (!vaultReady) {
-                                        withContext(Dispatchers.Main) { finish() }
-                                        return@launch
-                                    }
-                                    val trimmedNote = noteText.trim()
-                                    val bmpSnapshot = capturedBitmap
-                                    val imgFile = capturedFileName ?: if (bmpSnapshot != null) {
-                                        withContext(Dispatchers.IO) {
-                                            runCatching { AttachmentImageHelper.saveBitmap(this@QuickCaptureActivity, bmpSnapshot) }.getOrNull()
-                                        }
-                                    } else null
-                                    val audioFile = savedAudioFile
-                                    val audioDur = savedAudioDuration
-                                    if (trimmedNote.isEmpty() && imgFile == null && audioFile == null && assistScreenText.isBlank()) {
-                                        return@launch
-                                    }
-
-                                    val ocrBg = listOf(visualAnalysis?.extractedText.orEmpty(), assistScreenText)
-                                        .filter { it.isNotBlank() }
-                                        .distinct()
-                                        .joinToString("\n")
-                                    val activeSource = sourceApp
-                                    val structured = StructuredAiPipeline.extract(
-                                        title = trimmedNote,
-                                        content = trimmedNote,
-                                        ocrText = ocrBg,
-                                        sourceAppName = activeSource?.displayName,
-                                        sourceAppPackage = activeSource?.packageName
-                                    )
-
-                                    val smartTitle = when {
-                                        trimmedNote.isNotBlank() -> trimmedNote.lines().first().take(58)
-                                        structured.shouldAutoCreateTaskAndCalendar -> structured.structuredTitle
-                                        !visualAnalysis?.suggestedTitle.isNullOrBlank() -> visualAnalysis!!.suggestedTitle
-                                        audioFile != null -> "Sesli Not (${audioDur}s)"
-                                        activeSource != null -> "${activeSource.displayName} Notu"
-                                        else -> "Not"
-                                    }
-
-                                    val body = buildString {
-                                        if (imgFile != null) {
-                                            append("![image]($imgFile)")
-                                        }
-                                        if (trimmedNote.isNotBlank()) {
-                                            if (isNotEmpty()) appendLine()
-                                            append(trimmedNote)
-                                        }
-                                    }.trim()
-
-                                    val tags = buildList {
-                                        if (structured.shouldAutoCreateTaskAndCalendar) add("task")
-                                        structured.tags.forEach { add(it) }
-                                        visualAnalysis?.suggestedTags?.forEach { add(it) }
-                                        if (audioFile != null) add("ses")
-                                    }.distinct().take(6)
-
-                                    val saved = repository.saveItem(
-                                        VaultItem(
-                                            spaceId = PERSONAL_SPACE_ID,
-                                            type = VaultItemType.NOTE,
-                                            pageIcon = "",
-                                            title = smartTitle,
-                                            content = body,
-                                            imageFileName = imgFile,
-                                            ocrText = ocrBg.takeIf { it.isNotBlank() },
-                                            audioFileName = audioFile,
-                                            audioDurationSec = audioDur,
-                                            dueDateMillis = structured.dueDateMillis,
-                                            endTimeMillis = structured.endTimeMillis,
-                                            priority = structured.priority,
-                                            aiSummary = structured.structuredDetails.takeIf { it.isNotBlank() },
-                                            sourceAppName = activeSource?.displayName,
-                                            sourceAppPackage = activeSource?.packageName,
-                                            tags = tags
-                                        )
-                                    )
-                                    runBackgroundAiAndToast(saved, ocrBg)
-                                    withContext(Dispatchers.Main) { finish() }
-                                }
-                            },
+                            onSubmitCapture = submitHandler,
                             onOpenFullApp = {
                                 startActivity(Intent(this, MainActivity::class.java).apply {
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -578,7 +756,11 @@ class QuickCaptureActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun runBackgroundAiAndToast(saved: VaultItem, ocrText: String) {
+    private suspend fun runBackgroundAiAndToast(
+        saved: VaultItem,
+        ocrText: String,
+        allowAutoTaskPromotion: Boolean = true
+    ) {
         val existing = runCatching { repository.activeItemsFlow.first() }.getOrDefault(emptyList())
         val outcome = StructuredAiPipeline.processSavedItemInBackground(
             context = applicationContext,
@@ -586,17 +768,20 @@ class QuickCaptureActivity : ComponentActivity() {
             sourceItem = saved,
             existingItems = existing,
             knownOcrText = ocrText,
-            forceCalendarSync = true
+            forceCalendarSync = true,
+            allowAutoTaskPromotion = allowAutoTaskPromotion
         )
-        val toastMsg = outcome?.userNotice ?: "NetNot'a kaydedildi"
+        val toastMsg = outcome?.userNotice ?: if (saved.isTaskNote) "Görev olarak kaydedildi" else "Not olarak kaydedildi"
         withContext(Dispatchers.Main) {
             Toast.makeText(applicationContext, toastMsg, Toast.LENGTH_SHORT).show()
         }
     }
 
     /**
-     * Power Long-Press / Essential Key hold-to-talk support only (no multi-tap complexity).
+     * Handles dedicated Assist / Voice Assist hardware key hold-to-talk.
+     * Volume Up/Down keys are never intercepted so normal system volume always works.
      */
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val isAssistKey = event.keyCode == KeyEvent.KEYCODE_ASSIST ||
             event.keyCode == KeyEvent.KEYCODE_VOICE_ASSIST
@@ -614,30 +799,7 @@ class QuickCaptureActivity : ComponentActivity() {
                 KeyEvent.ACTION_UP -> {
                     if (isHardwareKeyHeldForVoice) {
                         isHardwareKeyHeldForVoice = false
-                        val (fileName, durationSec) = voiceManager.stopRecording()
-                        if (fileName != null && durationSec >= 1) {
-                            lifecycleScope.launch(Dispatchers.Default) {
-                                if (crypto.isUnlocked()) {
-                                    val holdSource = SourceAppResolver.detectForegroundApp(this@QuickCaptureActivity, intent)
-                                    val saved = repository.saveItem(
-                                        VaultItem(
-                                            spaceId = PERSONAL_SPACE_ID,
-                                            type = VaultItemType.NOTE,
-                                            pageIcon = "",
-                                            title = "Sesli Not (${durationSec}s)",
-                                            content = "",
-                                            audioFileName = fileName,
-                                            audioDurationSec = durationSec,
-                                            sourceAppName = holdSource?.displayName,
-                                            sourceAppPackage = holdSource?.packageName,
-                                            tags = listOf("ses")
-                                        )
-                                    )
-                                    runBackgroundAiAndToast(saved, "")
-                                }
-                                withContext(Dispatchers.Main) { finish() }
-                            }
-                        }
+                        activeSubmitCapture?.invoke("")
                     }
                     return true
                 }
@@ -646,9 +808,28 @@ class QuickCaptureActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    private fun extractAssistContextText(incomingIntent: Intent?): String {
+        if (incomingIntent == null) return ""
+        val parts = LinkedHashSet<String>()
+        runCatching {
+            val ctxBundle = incomingIntent.getBundleExtra(Intent.EXTRA_ASSIST_CONTEXT)
+            if (ctxBundle != null) {
+                for (key in ctxBundle.keySet()) {
+                    @Suppress("DEPRECATION")
+                    val value = ctxBundle.get(key)
+                    if (value is CharSequence) {
+                        val trimmed = value.toString().trim()
+                        if (trimmed.length >= 2) parts.add(trimmed.take(300))
+                    }
+                }
+            }
+        }
+        return parts.joinToString("\n").take(1500)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
-        AssistCaptureBridge.clearSession(activeAssistSessionId)
+        AssistCaptureBridge.clearSession(activeAssistSessionIdState.value)
         voiceManager.destroy()
     }
 }
@@ -663,17 +844,26 @@ class QuickCaptureActivity : ComponentActivity() {
 private fun EssentialSpaceCaptureOverlay(
     vaultReady: Boolean,
     capturedBitmap: Bitmap?,
+    screenshotErrorMessage: String?,
     sourceApp: SourceAppInfo?,
     isAnalyzingImage: Boolean,
     visualAnalysis: VisualAiAnalysis?,
+    isTaskSelected: Boolean,
+    isAiAutoTaskActive: Boolean,
+    onSelectNoteMode: () -> Unit,
+    onSelectTaskMode: () -> Unit,
     voiceRecording: Boolean,
     voiceDurationSec: Int,
     voiceAmplitudes: List<Float>,
+    isGlobalHoldVoice: Boolean,
     hasRecordedAudio: Boolean,
     recordedAudioDuration: Int,
+    isAudioPreviewPlaying: Boolean,
     onRequestScreenshot: () -> Unit,
     onOpenMarkupEditor: () -> Unit,
-    onToggleVoiceRecording: () -> Unit,
+    onStartVoiceRecording: () -> Unit,
+    onStopVoiceRecording: () -> Unit,
+    onToggleAudioPreview: () -> Unit,
     onClearRecordedAudio: () -> Unit,
     onSubmitCapture: (String) -> Unit,
     onOpenFullApp: () -> Unit,
@@ -682,11 +872,12 @@ private fun EssentialSpaceCaptureOverlay(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var draft by remember { mutableStateOf("") }
+    var isMicHoldToTalk by remember { mutableStateOf(false) }
 
     val micPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) onToggleVoiceRecording()
+        if (granted) onStartVoiceRecording()
     }
 
     val accentBorderBrush = remember {
@@ -998,14 +1189,32 @@ private fun EssentialSpaceCaptureOverlay(
                                 }
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Text(
-                                    text = "Ekran Görüntüsü Yakala",
+                                    text = if (screenshotErrorMessage != null) "Ekran Görüntüsü Alınamadı" else "Ekran Görüntüsü Yakala",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = Color.White
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
+                                if (!screenshotErrorMessage.isNullOrBlank()) {
+                                    Surface(
+                                        modifier = Modifier.testTag("quick_capture_screenshot_error_badge"),
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFF2B1815),
+                                        border = BorderStroke(0.8.dp, EssentialAccentOrange.copy(alpha = 0.65f))
+                                    ) {
+                                        Text(
+                                            text = screenshotErrorMessage,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = EssentialAccentGold,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                }
                                 Text(
                                     text = if (sourceApp != null) {
                                         "Kaynak: ${sourceApp.displayName}"
+                                    } else if (screenshotErrorMessage != null) {
+                                        "Manuel SS için dokunun veya alttan not / ses kaydedin"
                                     } else {
                                         "Görsel bağlam ekle veya alttan not / ses kaydet"
                                     },
@@ -1022,36 +1231,123 @@ private fun EssentialSpaceCaptureOverlay(
                             color = Color(0xFF1D1D22)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Mic,
-                                    contentDescription = null,
-                                    tint = EssentialAccentOrange,
-                                    modifier = Modifier.size(14.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(EssentialAccentOrange.copy(alpha = 0.2f))
+                                        .clickable { onToggleAudioPreview() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isAudioPreviewPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                                        contentDescription = if (isAudioPreviewPlaying) "Durdur" else "Dinle",
+                                        tint = EssentialAccentOrange,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                                 Text(
-                                    text = "Ses kaydı hazır (${recordedAudioDuration}s)",
+                                    text = if (isAudioPreviewPlaying) "Oynatılıyor (${recordedAudioDuration}s)" else "Ses kaydı hazır (${recordedAudioDuration}s)",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White
                                 )
-                                Icon(
-                                    imageVector = Icons.Filled.Close,
-                                    contentDescription = "Ses kaydını sil",
-                                    tint = Color.White.copy(alpha = 0.6f),
+                                Box(
                                     modifier = Modifier
-                                        .size(16.dp)
-                                        .clickable { onClearRecordedAudio() }
-                                )
+                                        .minimumInteractiveComponentSize()
+                                        .size(34.dp)
+                                        .clickable { onClearRecordedAudio() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Ses kaydını sil",
+                                        tint = Color.White.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // BOTTOM: Clean Single-Row Essential Space Pill Bar: [Mic]  [Not ekle...]  [Send Arrow]
+            // BOTTOM: Compact [ Not | Görev ] Mode Switcher + Single-Row Essential Space Pill Bar
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFF17171B),
+                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
+                    modifier = Modifier.testTag("quick_capture_type_toggle")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Surface(
+                            onClick = onSelectNoteMode,
+                            modifier = Modifier.testTag("quick_capture_mode_note"),
+                            shape = CircleShape,
+                            color = if (!isTaskSelected) Color.White else Color.Transparent
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .padding(horizontal = 16.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Not",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (!isTaskSelected) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = if (!isTaskSelected) Color.Black else Color.White.copy(alpha = 0.72f)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = onSelectTaskMode,
+                            modifier = Modifier.testTag("quick_capture_mode_task"),
+                            shape = CircleShape,
+                            color = if (isTaskSelected) EssentialAccentOrange else Color.Transparent
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .padding(horizontal = 16.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (isAiAutoTaskActive) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "Görev",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (isTaskSelected) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = if (isTaskSelected) Color.White else Color.White.copy(alpha = 0.72f)
+                                )
+                            }
+                        }
+                    }
+                }
+
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1072,35 +1368,77 @@ private fun EssentialSpaceCaptureOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Left: Microphone button
+                    // Left: Prominent instant Microphone button
+                    // - Press down while idle: starts recording at 0ms (zero lag)
+                    //   * Quick release (< 360ms): stays recording hands-free; tap again to finish & save SS + Audio + AI
+                    //   * Press & Hold (>= 360ms): releasing immediately stops & saves SS + Audio + AI together
+                    val latestVoiceRecording by rememberUpdatedState(voiceRecording)
+                    val latestDraft by rememberUpdatedState(draft)
+                    val latestStartVoice by rememberUpdatedState(onStartVoiceRecording)
+                    val latestSubmit by rememberUpdatedState(onSubmitCapture)
+
                     Surface(
-                        onClick = {
-                            val hasMic = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.RECORD_AUDIO
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (!hasMic) {
-                                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            } else {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onToggleVoiceRecording()
-                            }
-                        },
-                        modifier = Modifier.testTag("quick_capture_mic_button"),
+                        modifier = Modifier
+                            .testTag("quick_capture_mic_button")
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    val hasMic = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (!hasMic) {
+                                        waitForUpOrCancellation()
+                                        micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        return@awaitEachGesture
+                                    }
+
+                                    if (latestVoiceRecording) {
+                                        // Tap while recording -> finish recording & save SS + Audio + AI together
+                                        waitForUpOrCancellation()
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        isMicHoldToTalk = false
+                                        latestSubmit(latestDraft)
+                                        return@awaitEachGesture
+                                    }
+
+                                    // Idle -> start recording IMMEDIATELY on press down
+                                    val downAt = System.currentTimeMillis()
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    isMicHoldToTalk = true
+                                    latestStartVoice()
+
+                                    val up = waitForUpOrCancellation()
+                                    val heldMs = System.currentTimeMillis() - downAt
+                                    if (up != null && heldMs >= 360L) {
+                                        // Press-and-hold released -> auto-save SS + Audio + AI together
+                                        isMicHoldToTalk = false
+                                        latestSubmit(latestDraft)
+                                    } else {
+                                        // Quick tap (< 360ms) -> keep hands-free recording active until user taps Stop or Send
+                                        isMicHoldToTalk = false
+                                    }
+                                }
+                            },
                         shape = CircleShape,
-                        color = if (voiceRecording) EssentialAccentOrange else Color(0xFF232329)
+                        color = if (voiceRecording) EssentialAccentOrange else EssentialAccentOrange.copy(alpha = 0.22f),
+                        border = BorderStroke(
+                            width = if (voiceRecording) 1.6.dp else 1.25.dp,
+                            color = if (voiceRecording) EssentialAccentGold else EssentialAccentGold.copy(alpha = 0.78f)
+                        ),
+                        shadowElevation = if (voiceRecording) 8.dp else 2.dp
                     ) {
                         Box(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .size(48.dp),
+                                .size(50.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = if (voiceRecording) Icons.Filled.Stop else Icons.Filled.Mic,
-                                contentDescription = if (voiceRecording) "Kaydı Durdur" else "Ses Kaydet",
-                                tint = if (voiceRecording) Color.White else Color.White.copy(alpha = 0.88f),
-                                modifier = Modifier.size(21.dp)
+                                contentDescription = if (voiceRecording) "Kaydı Bitir ve Kaydet" else "Sesli Not Kaydet (Dokun veya Basılı Tut)",
+                                tint = if (voiceRecording) Color.White else EssentialAccentGold,
+                                modifier = Modifier.size(23.dp)
                             )
                         }
                     }
@@ -1116,9 +1454,9 @@ private fun EssentialSpaceCaptureOverlay(
                                 DotMatrixWaveform(amplitudes = voiceAmplitudes, isRecording = true)
                             }
                             Text(
-                                text = "${voiceDurationSec}s",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = EssentialAccentOrange
+                                text = if (isMicHoldToTalk || isGlobalHoldVoice) "${voiceDurationSec}s · Bırak" else "${voiceDurationSec}s · Bitir",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = EssentialAccentGold
                             )
                         }
                     } else {
@@ -1174,6 +1512,7 @@ private fun EssentialSpaceCaptureOverlay(
                         }
                     }
                 }
+            }
             }
         }
     }

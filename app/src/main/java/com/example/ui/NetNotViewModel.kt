@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.provider.CalendarContract
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
@@ -14,12 +15,15 @@ import com.example.ai.LocalAiAnalysis
 import com.example.ai.LocalAiEngine
 import com.example.ai.LocalAiModelManager
 import com.example.ai.LocalAiModelRuntime
+import com.example.ai.LocalVlmRuntime
 import com.example.ai.StructuredAiPipeline
 import com.example.audio.AudioPlaybackState
 import com.example.audio.VoiceCaptureManager
 import com.example.audio.VoiceRecordingState
 import com.example.crypto.RecoveryWordlist
 import com.example.crypto.VaultCryptoManager
+import com.example.data.BackupImportResult
+import com.example.data.VaultBackupManager
 import com.example.data.VaultRepository
 import com.example.data.local.NetNotDatabase
 import com.example.data.local.NetNotSettings
@@ -44,6 +48,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Calendar
 
@@ -56,10 +61,14 @@ enum class MainDestination(val label: String) {
 
 enum class FeedFilter(val label: String) {
     ALL("Tümü"),
-    TASKS("#task"),
-    PEOPLE("#kişi"),
-    IMAGES("Görsel"),
-    VOICE("Ses")
+    NOTES("Not"),
+    TASKS("#task")
+}
+
+enum class ItemDetailMode {
+    NOTE_DETAIL,
+    TASK_DETAIL,
+    EDITOR
 }
 
 data class NetNotUiState(
@@ -83,9 +92,11 @@ data class NetNotUiState(
     val spaceScopedItems: List<VaultItem> = emptyList(),
     val filteredItems: List<VaultItem> = emptyList(),
     val availableTags: List<String> = emptyList(),
+    val availableSources: List<String> = emptyList(),
     val selectedCalendarDayMillis: Long = startOfDayMillis(System.currentTimeMillis()),
     val showSpaceManagerSheet: Boolean = false,
     val editingItem: VaultItem? = null,
+    val detailMode: ItemDetailMode = ItemDetailMode.NOTE_DETAIL,
     val editorStartInPreview: Boolean = false,
     val showVoiceCaptureSheet: Boolean = false,
     val showScreenshotAnnotator: Boolean = false,
@@ -144,6 +155,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
     private val _selectedCalendarDay = MutableStateFlow(startOfDayMillis(System.currentTimeMillis()))
     private val _showSpaceManagerSheet = MutableStateFlow(false)
     private val _editingItem = MutableStateFlow<VaultItem?>(null)
+    private val _detailMode = MutableStateFlow(ItemDetailMode.NOTE_DETAIL)
     private val _editorStartInPreview = MutableStateFlow(false)
     private val _showVoiceSheet = MutableStateFlow(false)
     private val _showScreenshotAnnotator = MutableStateFlow(false)
@@ -201,11 +213,19 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
     private val pairingFlow = combine(
         _lastPairingPin,
         _lastPairingToken,
-        _editorStartInPreview,
+        combine(_editorStartInPreview, _detailMode) { prev, mode -> prev to mode },
         _lastDeletedItems,
         combine(_showScreenshotAnnotator, _annotatorSourceImageFile) { s, f -> s to f }
-    ) { pin, token, preview, deleted, annot ->
-        PairingExtraBundle(pin, token, preview, deleted.isNotEmpty(), annot.first, annot.second)
+    ) { pin, token, editorMeta, deleted, annot ->
+        PairingExtraBundle(
+            pin = pin,
+            token = token,
+            editorStartInPreview = editorMeta.first,
+            detailMode = editorMeta.second,
+            canUndoDelete = deleted.isNotEmpty(),
+            showScreenshotAnnotator = annot.first,
+            annotatorSourceImageFile = annot.second
+        )
     }
 
     val uiState: StateFlow<NetNotUiState> = combine(
@@ -223,13 +243,14 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         val spaceScoped = items.filter { it.spaceId == hierarchy.activeSpaceId }
         val typeFiltered = when (filters.filter) {
             FeedFilter.ALL -> spaceScoped
+            FeedFilter.NOTES -> spaceScoped.filter { !it.isTaskNote || it.hasImageAttachment }
             FeedFilter.TASKS -> spaceScoped.filter { it.isTaskNote }
-            FeedFilter.PEOPLE -> spaceScoped.filter { it.isPersonNote }
-            FeedFilter.IMAGES -> spaceScoped.filter { it.hasImageAttachment }
-            FeedFilter.VOICE -> spaceScoped.filter { !it.audioFileName.isNullOrBlank() || it.type == VaultItemType.VOICE }
         }
         val tagFiltered = if (filters.tag != null) {
-            typeFiltered.filter { item -> item.tags.any { it.equals(filters.tag, ignoreCase = true) } }
+            typeFiltered.filter { item ->
+                item.tags.any { it.equals(filters.tag, ignoreCase = true) } ||
+                    item.sourceAppName?.equals(filters.tag, ignoreCase = true) == true
+            }
         } else {
             typeFiltered
         }
@@ -245,6 +266,18 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             .sortedByDescending { it.value }
             .map { it.key }
             .take(12)
+        val allSources = spaceScoped
+            .mapNotNull { it.sourceAppName?.trim()?.takeIf { s -> s.isNotBlank() } }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(8)
+
+        val liveEditingItem = modals.editingItem?.let { cur ->
+            items.firstOrNull { it.id == cur.id } ?: cur
+        }
 
         NetNotUiState(
             isLoadingVault = core.loading,
@@ -267,9 +300,11 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             spaceScopedItems = spaceScoped,
             filteredItems = searched,
             availableTags = allTags,
+            availableSources = allSources,
             selectedCalendarDayMillis = filters.calendarDay,
             showSpaceManagerSheet = hierarchy.showSpaceManagerSheet,
-            editingItem = modals.editingItem,
+            editingItem = liveEditingItem,
+            detailMode = pairing.detailMode,
             editorStartInPreview = pairing.editorStartInPreview,
             showVoiceCaptureSheet = modals.showVoiceSheet,
             showScreenshotAnnotator = pairing.showScreenshotAnnotator,
@@ -515,6 +550,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             VaultItemType.PERSON -> listOf("kişi")
             else -> emptyList()
         }
+        _detailMode.value = ItemDetailMode.EDITOR
         _editorStartInPreview.value = false
         _editingItem.value = VaultItem(
             spaceId = activeSpace,
@@ -569,7 +605,24 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun openNoteDetail(item: VaultItem) {
+        _detailMode.value = ItemDetailMode.NOTE_DETAIL
+        _editorStartInPreview.value = false
+        _editingItem.value = item
+    }
+
+    fun openTaskDetail(item: VaultItem) {
+        _detailMode.value = ItemDetailMode.TASK_DETAIL
+        _editorStartInPreview.value = false
+        _editingItem.value = item
+    }
+
+    fun switchDetailMode(mode: ItemDetailMode) {
+        _detailMode.value = mode
+    }
+
     fun openEditor(item: VaultItem, startInPreview: Boolean = false) {
+        _detailMode.value = ItemDetailMode.EDITOR
         _editorStartInPreview.value = startInPreview
         _editingItem.value = item
     }
@@ -578,6 +631,11 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         val found = uiState.value.allItems.firstOrNull { it.id == id }
         if (found != null) {
             _editorStartInPreview.value = false
+            _detailMode.value = if (found.isTaskNote && !found.hasImageAttachment && found.userNoteText.isBlank()) {
+                ItemDetailMode.TASK_DETAIL
+            } else {
+                ItemDetailMode.NOTE_DETAIL
+            }
             _editingItem.value = found
         }
     }
@@ -587,8 +645,10 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             it.title.equals(title.trim(), ignoreCase = true)
         }
         if (found != null) {
+            _detailMode.value = ItemDetailMode.NOTE_DETAIL
             _editingItem.value = found
         } else {
+            _detailMode.value = ItemDetailMode.EDITOR
             _editingItem.value = VaultItem(
                 spaceId = _activeSpaceId.value,
                 type = VaultItemType.NOTE,
@@ -602,6 +662,74 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
     fun closeEditor() {
         _editingItem.value = null
         voiceManager.stopPlayback()
+    }
+
+    fun updateTaskSchedule(item: VaultItem, dueMillis: Long?, repeatRule: String?) {
+        viewModelScope.launch {
+            val latest = activeItemsFlow.value.firstOrNull { it.id == item.id } ?: item
+            val mergedTags = if (latest.isTaskNote) latest.tags else (latest.tags + "task").distinct()
+            val updated = latest.copy(
+                dueDateMillis = dueMillis,
+                endTimeMillis = dueMillis?.let { it + 60L * 60L * 1000L },
+                repeatRule = repeatRule?.takeIf { it.isNotBlank() },
+                tags = mergedTags
+            )
+            val saved = repository.saveItem(updated)
+            _editingItem.value = saved
+            if (dueMillis != null) {
+                com.example.calendar.LocalCalendarSyncManager.writeItemToLocalCalendarWithTarget(getApplication(), saved)
+            }
+            if (settingsFlow.value.p2pSyncEnabled) {
+                syncManager.syncAllPeersNow()
+            }
+            showMessage("Görev zamanı güncellendi")
+        }
+    }
+
+    fun convertNoteToTask(item: VaultItem) {
+        viewModelScope.launch {
+            val latest = activeItemsFlow.value.firstOrNull { it.id == item.id } ?: item
+            val mergedTags = if (latest.isTaskNote) latest.tags else (latest.tags + "task").distinct()
+            val updated = latest.copy(
+                tags = mergedTags,
+                dueDateMillis = latest.dueDateMillis,
+                endTimeMillis = latest.endTimeMillis
+            )
+            val saved = repository.saveItem(updated)
+            _editingItem.value = saved
+            _detailMode.value = ItemDetailMode.TASK_DETAIL
+            if (saved.dueDateMillis != null) {
+                com.example.calendar.LocalCalendarSyncManager.writeItemToLocalCalendarWithTarget(getApplication(), saved)
+            }
+            showMessage("Görev olarak eklendi")
+        }
+    }
+
+    fun convertTaskToNote(item: VaultItem) {
+        viewModelScope.launch {
+            val latest = activeItemsFlow.value.firstOrNull { it.id == item.id } ?: item
+            val cleanedTags = latest.tags.filterNot {
+                it.equals("task", ignoreCase = true) ||
+                    it.equals("görev", ignoreCase = true) ||
+                    it.equals("gorev", ignoreCase = true) ||
+                    it.equals("etkinlik", ignoreCase = true)
+            }
+            val updated = latest.copy(
+                type = VaultItemType.NOTE,
+                isCompleted = false,
+                dueDateMillis = null,
+                endTimeMillis = null,
+                aiTaskTitle = null,
+                tags = cleanedTags
+            )
+            val saved = repository.saveItem(updated)
+            _editingItem.value = saved
+            _detailMode.value = ItemDetailMode.NOTE_DETAIL
+            if (settingsFlow.value.p2pSyncEnabled) {
+                syncManager.syncAllPeersNow()
+            }
+            showMessage("Nota çevrildi")
+        }
     }
 
     fun saveEditedItem(item: VaultItem, closeAfter: Boolean = true) {
@@ -619,7 +747,8 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             val saved = repository.saveItem(normalized)
             if (closeAfter) {
                 _editingItem.value = null
-                triggerBackgroundAiExtraction(saved)
+                // Respect user's explicit NOT / GÖREV choice when saving from NoteEditorScreen
+                triggerBackgroundAiExtraction(saved, allowAutoTaskPromotion = false)
             }
             if (settingsFlow.value.p2pSyncEnabled) {
                 syncManager.syncAllPeersNow()
@@ -627,16 +756,61 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun triggerBackgroundAiExtraction(sourceItem: VaultItem, knownOcrText: String = "") {
+    private fun triggerBackgroundAiExtraction(
+        sourceItem: VaultItem,
+        knownOcrText: String = "",
+        allowAutoTaskPromotion: Boolean = true
+    ) {
         viewModelScope.launch(Dispatchers.Default) {
             val outcome = StructuredAiPipeline.processSavedItemInBackground(
                 context = getApplication(),
                 repository = repository,
                 sourceItem = sourceItem,
                 existingItems = activeItemsFlow.value,
-                knownOcrText = knownOcrText
+                knownOcrText = knownOcrText,
+                allowAutoTaskPromotion = allowAutoTaskPromotion
             )
+            val updated = outcome?.createdTask
+            if (updated != null && _editingItem.value?.id == updated.id) {
+                _editingItem.value = updated
+            }
             outcome?.userNotice?.let { showMessage(it) }
+        }
+    }
+
+    fun reanalyzeItemWithLocalVlm(item: VaultItem) {
+        val context = getApplication<Application>()
+        if (!LocalAiModelManager.hasAnyDownloadedVisionModel(context)) {
+            showMessage("Önce Ayarlar → Yerel AI bölümünden bir VLM (.task) modeli indirin veya içe aktarın")
+            return
+        }
+        showMessage("Yerel VLM görseli analiz ediyor...")
+        viewModelScope.launch(Dispatchers.Default) {
+            val latest = activeItemsFlow.value.firstOrNull { it.id == item.id } ?: item
+            val outcome = StructuredAiPipeline.processSavedItemInBackground(
+                context = context,
+                repository = repository,
+                sourceItem = latest,
+                existingItems = activeItemsFlow.value,
+                knownOcrText = latest.ocrText.orEmpty(),
+                allowAutoTaskPromotion = false,
+                forceRunLocalVlm = true
+            )
+            val updated = outcome?.createdTask
+            if (updated != null && _editingItem.value?.id == updated.id) {
+                _editingItem.value = updated
+            }
+            when {
+                outcome?.usedLocalVlm == true -> {
+                    showMessage(outcome.userNotice ?: "Yerel VLM görsel analizi tamamlandı")
+                }
+                !LocalVlmRuntime.hasSufficientMemoryForVlm(context) -> {
+                    showMessage("Cihaz belleği yerel VLM için yetersiz; çevrimdışı OCR özeti korundu")
+                }
+                else -> {
+                    showMessage("Yerel VLM çalıştırılamadı; çevrimdışı OCR analizi korundu")
+                }
+            }
         }
     }
 
@@ -752,6 +926,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                 )
             )
             _showVoiceSheet.value = false
+            _detailMode.value = ItemDetailMode.NOTE_DETAIL
             _editingItem.value = saved
             triggerBackgroundAiExtraction(saved, rawTranscript)
             showMessage("Sesli not E2E şifrelenerek kaydedildi")
@@ -791,15 +966,87 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun getLanWebSessionKeyHashParam(): String? = crypto.exportWebSessionKeyHashParam()
+
+    fun ensureLanServerLiveIfEnabled() {
+        val s = settingsFlow.value
+        syncManager.refreshLocalNetworkStatus()
+        if (s.lanWebUiEnabled || s.p2pSyncEnabled) {
+            syncManager.start(s.syncPort, s.p2pSyncEnabled, s.lanWebUiEnabled, s.deviceAlias)
+        }
+    }
+
     fun setLanWebUiEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setLanWebUiEnabled(enabled)
             val s = preferences.getCurrentSettings()
             syncManager.start(s.syncPort, s.p2pSyncEnabled, enabled, s.deviceAlias)
             showMessage(
-                if (enabled) "LAN E2E Web UI açıldı: http://${syncManager.resolveLocalIpv4()}:${s.syncPort}"
+                if (enabled) "LAN E2E HTTPS Web UI açıldı: https://${syncManager.resolveLocalIpv4()}:${s.syncPort}"
                 else "LAN E2E Web UI kapatıldı"
             )
+        }
+    }
+
+    fun toggleManualLanDiscovery() {
+        val current = syncManager.state.value
+        if (current.isDiscovering) {
+            syncManager.stopManualDiscovery()
+            showMessage("Cihaz araması durduruldu")
+        } else {
+            val s = settingsFlow.value
+            syncManager.startManualDiscovery(s.syncPort, s.deviceAlias)
+            showMessage("Yerel ağda NetNot cihazları aranıyor...")
+        }
+    }
+
+    fun removeSavedPeer(host: String, port: Int) {
+        syncManager.removeSavedPeer(host, port)
+        showMessage("Cihaz listeden kaldırıldı")
+    }
+
+    fun exportEncryptedBackupToUri(uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val app = getApplication<Application>()
+                val exported = VaultBackupManager.exportEncryptedBackup(app, repository)
+                withContext(Dispatchers.IO) {
+                    app.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                        writer.write(exported.envelopeJson)
+                    } ?: error("Dosya yazma akışı açılamadı")
+                }
+                exported
+            }.onSuccess { res ->
+                val mediaPart = if (res.mediaCount > 0) " ve ${res.mediaCount} ek" else ""
+                showMessage("E2E şifreli yedek kaydedildi: ${res.itemsCount} not$mediaPart (AES-256-GCM)")
+            }.onFailure { err ->
+                showMessage("Yedekleme hatası: ${err.localizedMessage ?: "Bilinmeyen hata"}")
+            }
+        }
+    }
+
+    fun importEncryptedBackupFromUri(uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val app = getApplication<Application>()
+                val rawText = withContext(Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: error("Yedek dosyası okunamadı")
+                }
+                VaultBackupManager.importEncryptedBackup(app, repository, rawText)
+            }.onSuccess { result ->
+                when (result) {
+                    is BackupImportResult.Success -> {
+                        val mediaPart = if (result.mediaCount > 0) " ve ${result.mediaCount} ek" else ""
+                        showMessage("E2E yedek geri yüklendi: ${result.itemsCount} not$mediaPart")
+                    }
+                    is BackupImportResult.Error -> {
+                        showMessage(result.message)
+                    }
+                }
+            }.onFailure { err ->
+                showMessage("İçe aktarma hatası: ${err.localizedMessage ?: "Dosya okunamadı"}")
+            }
         }
     }
 
@@ -859,7 +1106,21 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         showMessage("Model indirme iptal edildi")
     }
 
+    fun importCustomVlmModel(uri: Uri) {
+        showMessage("Yerel VLM (.task) dosyası kopyalanıyor...")
+        localAiModelManager.importCustomVlmFromUri(uri) { ok, msg ->
+            if (ok) {
+                LocalVlmRuntime.release()
+                viewModelScope.launch {
+                    preferences.setActiveLocalAiModelId(LocalAiModelManager.CUSTOM_VLM_ID)
+                }
+            }
+            showMessage(msg)
+        }
+    }
+
     fun deleteLocalAiModel(modelId: String) {
+        LocalVlmRuntime.release()
         localAiModelManager.deleteModel(modelId)
         if (settingsFlow.value.activeLocalAiModelId == modelId) {
             viewModelScope.launch { preferences.setActiveLocalAiModelId(LocalAiModelManager.BUILTIN_MODEL_ID) }
@@ -871,6 +1132,9 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         if (!localAiModelManager.isModelDownloaded(modelId)) {
             showMessage("Önce modeli cihazınıza indirin")
             return
+        }
+        if (settingsFlow.value.activeLocalAiModelId != modelId) {
+            LocalVlmRuntime.release()
         }
         viewModelScope.launch {
             preferences.setActiveLocalAiModelId(modelId)
@@ -965,8 +1229,31 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                 showMessage("Görsel eklendi")
             }
         } else {
-            val smartTitle = cleanCaption.ifBlank { "Not" }
-            val mergedTags = objectTags.distinct().take(6)
+            val structured = StructuredAiPipeline.extract(
+                title = cleanCaption,
+                content = cleanCaption,
+                ocrText = cleanOcr
+            )
+            val smartTitle = when {
+                StructuredAiPipeline.isShortOrGenericUserTitle(cleanCaption) &&
+                    structured.aiHeadline.isNotBlank() &&
+                    (structured.shouldAutoCreateTaskAndCalendar || cleanOcr.isNotBlank()) -> structured.aiHeadline
+                cleanCaption.isNotBlank() -> cleanCaption
+                structured.aiHeadline.isNotBlank() -> structured.aiHeadline
+                else -> "Not"
+            }
+            val mergedTags = buildList {
+                if (structured.shouldAutoCreateTaskAndCalendar) add("task")
+                addAll(structured.tags)
+                addAll(objectTags)
+            }.filterNot { tag ->
+                !structured.shouldAutoCreateTaskAndCalendar && (
+                    tag.equals("task", ignoreCase = true) ||
+                        tag.equals("görev", ignoreCase = true) ||
+                        tag.equals("gorev", ignoreCase = true) ||
+                        tag.equals("etkinlik", ignoreCase = true)
+                    )
+            }.distinct().take(6)
             val bodyWithImage = buildString {
                 append("![image]($savedFileName)")
                 if (cleanCaption.isNotBlank()) {
@@ -974,6 +1261,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                     append(cleanCaption)
                 }
             }
+            val resolvedDue = if (structured.shouldAutoCreateTaskAndCalendar) structured.dueDateMillis else null
             viewModelScope.launch {
                 val saved = repository.saveItem(
                     VaultItem(
@@ -984,9 +1272,20 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                         content = bodyWithImage,
                         imageFileName = savedFileName,
                         ocrText = cleanOcr.takeIf { it.isNotBlank() },
+                        dueDateMillis = resolvedDue,
+                        endTimeMillis = if (structured.shouldAutoCreateTaskAndCalendar) structured.endTimeMillis else null,
+                        priority = structured.priority,
+                        aiSummary = structured.structuredDetails.takeIf { it.isNotBlank() },
+                        aiHeadline = structured.aiHeadline.takeIf { it.isNotBlank() },
+                        aiTaskTitle = if (structured.shouldAutoCreateTaskAndCalendar) structured.aiTaskTitle else null,
+                        aiDetailLines = structured.detailLines,
+                        aiSectionTitle = structured.sectionTitle.takeIf { it.isNotBlank() },
+                        aiCopyableLabel = structured.copyableLabel,
+                        aiCopyableValue = structured.copyableValue,
                         tags = mergedTags
                     )
                 )
+                _detailMode.value = ItemDetailMode.NOTE_DETAIL
                 _editingItem.value = saved
                 triggerBackgroundAiExtraction(saved, cleanOcr)
                 showMessage("Kaydedildi")
@@ -1071,7 +1370,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         when (action) {
             EssentialKeyAction.VOICE_CAPTURE -> openVoiceCaptureSheet()
             EssentialKeyAction.QUICK_NOTE -> openNewItem(VaultItemType.NOTE)
-            EssentialKeyAction.QUICK_TASK -> openNewItem(VaultItemType.TASK, System.currentTimeMillis())
+            EssentialKeyAction.QUICK_TASK -> openNewItem(VaultItemType.TASK, null)
             EssentialKeyAction.SCREENSHOT_MARKUP -> openScreenshotAnnotator(null)
         }
     }
@@ -1080,7 +1379,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         when (action) {
             "ACTION_VOICE_CAPTURE" -> openVoiceCaptureSheet()
             "ACTION_QUICK_NOTE" -> openNewItem(VaultItemType.NOTE)
-            "ACTION_QUICK_TASK" -> openNewItem(VaultItemType.TASK, System.currentTimeMillis())
+            "ACTION_QUICK_TASK" -> openNewItem(VaultItemType.TASK, null)
             "ACTION_SCREENSHOT_MARKUP" -> openScreenshotAnnotator(null)
             "ACTION_OPEN_ITEM" -> if (!itemId.isNullOrBlank()) openItemById(itemId)
         }
@@ -1096,8 +1395,11 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         super.onCleared()
+        LocalVlmRuntime.release()
         voiceManager.destroy()
-        syncManager.stop()
+        if (!com.example.sync.LanServerForegroundService.isRunning) {
+            syncManager.stop()
+        }
     }
 
     private data class CoreBundle(
@@ -1135,6 +1437,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         val pin: String?,
         val token: String?,
         val editorStartInPreview: Boolean,
+        val detailMode: ItemDetailMode,
         val canUndoDelete: Boolean,
         val showScreenshotAnnotator: Boolean,
         val annotatorSourceImageFile: String?

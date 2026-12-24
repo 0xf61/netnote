@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Title
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.DatePicker
@@ -162,7 +163,11 @@ private data class EditorBlock(
     val checked: Boolean = false
 )
 
-private fun parseMarkdownToBlocks(markdown: String, legacyImageFileName: String? = null): List<EditorBlock> {
+private fun parseMarkdownToBlocks(
+    markdown: String,
+    legacyImageFileName: String? = null,
+    dedupeTitle: String? = null
+): List<EditorBlock> {
     val out = mutableListOf<EditorBlock>()
     var hasReferencedLegacyImage = false
     if (markdown.isNotBlank()) {
@@ -219,6 +224,16 @@ private fun parseMarkdownToBlocks(markdown: String, legacyImageFileName: String?
     }
     if (!legacyImageFileName.isNullOrBlank() && !hasReferencedLegacyImage) {
         out.add(0, EditorBlock(kind = BlockKind.IMAGE, text = legacyImageFileName))
+    }
+    // Avoid repeating the exact title text verbatim right beneath an attached image when editing
+    val normTitle = dedupeTitle?.trim().orEmpty()
+    if (normTitle.isNotBlank() && out.any { it.kind == BlockKind.IMAGE }) {
+        val textBlocks = out.filter { it.kind != BlockKind.IMAGE && it.kind != BlockKind.DIVIDER && it.text.isNotBlank() }
+        if (textBlocks.size == 1 && textBlocks.first().kind == BlockKind.PARAGRAPH &&
+            textBlocks.first().text.trim().equals(normTitle, ignoreCase = true)
+        ) {
+            out.remove(textBlocks.first())
+        }
     }
     if (out.isEmpty() || out.last().kind == BlockKind.IMAGE || out.last().kind == BlockKind.DIVIDER) {
         out.add(EditorBlock(kind = BlockKind.PARAGRAPH, text = ""))
@@ -279,7 +294,7 @@ fun NoteEditorScreen(
     var title by remember(item.id) { mutableStateOf(item.title) }
     val blocks = remember(item.id) {
         mutableStateListOf<EditorBlock>().apply {
-            addAll(parseMarkdownToBlocks(item.content, item.imageFileName))
+            addAll(parseMarkdownToBlocks(item.content, item.imageFileName, dedupeTitle = item.title))
         }
     }
     LaunchedEffect(item.id, item.imageFileName) {
@@ -355,6 +370,23 @@ fun NoteEditorScreen(
     fun firstInlineImage(): String? =
         blocks.firstOrNull { it.kind == BlockKind.IMAGE && it.text.isNotBlank() }?.text ?: item.imageFileName
 
+    fun toggleNoteTaskMode() {
+        if (isTaskTagged) {
+            tags = tags.filterNot {
+                it.equals("task", ignoreCase = true) ||
+                    it.equals("görev", ignoreCase = true) ||
+                    it.equals("gorev", ignoreCase = true) ||
+                    it.equals("etkinlik", ignoreCase = true)
+            }
+            isCompleted = false
+            dueDateMillis = null
+        } else {
+            if (tags.none { it.equals("task", ignoreCase = true) }) {
+                tags = listOf("task") + tags
+            }
+        }
+    }
+
     fun currentDraft(): VaultItem = item.copy(
         spaceId = spaceId,
         type = VaultItemType.NOTE,
@@ -363,11 +395,12 @@ fun NoteEditorScreen(
         content = currentMarkdown(),
         imageFileName = firstInlineImage(),
         isPinned = isPinned,
-        isCompleted = isCompleted,
+        isCompleted = if (isTaskTagged) isCompleted else false,
         dueDateMillis = dueDateMillis,
         endTimeMillis = dueDateMillis?.let { it + 60 * 60 * 1000L },
         tags = tags,
-        aiSummary = aiSummary
+        aiSummary = aiSummary,
+        aiTaskTitle = if (isTaskTagged) item.aiTaskTitle else null
     )
 
     val mdSnapshot = serializeBlocksToMarkdown(blocks)
@@ -755,7 +788,7 @@ fun NoteEditorScreen(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = title.ifBlank { "Not" },
+                            text = if (viewMode == EditorViewMode.BLOCKS) "Düzenle" else "Önizleme",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -822,6 +855,11 @@ fun NoteEditorScreen(
                         expanded = showOverflowMenu,
                         onDismissRequest = { showOverflowMenu = false }
                     ) {
+                        DropdownMenuItem(
+                            text = { Text(if (isTaskTagged) "Nota Çevir" else "Göreve Çevir") },
+                            leadingIcon = { Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            onClick = { toggleNoteTaskMode(); showOverflowMenu = false }
+                        )
                         DropdownMenuItem(
                             text = { Text(if (isPinned) "Sabitlemeyi Kaldır" else "Sabitle") },
                             leadingIcon = { Icon(Icons.Filled.PushPin, contentDescription = null, modifier = Modifier.size(16.dp)) },
@@ -972,39 +1010,66 @@ fun NoteEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (isTaskTagged) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable { isCompleted = !isCompleted }
-                                .testTag("editor_task_complete_toggle")
-                        ) {
-                            Icon(
-                                imageVector = if (isCompleted) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
-                                contentDescription = "Tamamla",
-                                tint = if (isCompleted) PhosphorGreen else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = if (isCompleted) "TAMAMLANDI" else "GÖREV",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    letterSpacing = 0.4.sp
-                                ),
-                                color = if (isCompleted) PhosphorGreen else MetaTypeGold
-                            )
+                    // Interactive NOT <-> GÖREV Type Switcher Badge (1-tap switches between Note and Task)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isTaskTagged) {
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable { isCompleted = !isCompleted }
+                                    .testTag("editor_task_complete_toggle"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isCompleted) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
+                                    contentDescription = if (isCompleted) "Tamamlandı" else "Görevi tamamla",
+                                    tint = if (isCompleted) PhosphorGreen else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
-                    } else {
-                        Text(
-                            text = "NOT",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = FontWeight.Medium,
-                                letterSpacing = 0.4.sp
-                            ),
-                            color = MetaTypeGold
-                        )
+
+                        Surface(
+                            onClick = { toggleNoteTaskMode() },
+                            modifier = Modifier.testTag("editor_type_toggle_badge"),
+                            shape = CircleShape,
+                            color = if (isTaskTagged) {
+                                if (isCompleted) PhosphorGreen.copy(alpha = 0.16f) else MetaTypeGold.copy(alpha = 0.18f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = when {
+                                        isTaskTagged && isCompleted -> "TAMAMLANDI"
+                                        isTaskTagged -> "GÖREV"
+                                        else -> "NOT"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.6.sp
+                                    ),
+                                    color = if (isTaskTagged && isCompleted) PhosphorGreen else MetaTypeGold
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.SwapHoriz,
+                                    contentDescription = if (isTaskTagged) "Nota çevir" else "Göreve çevir",
+                                    tint = (if (isTaskTagged && isCompleted) PhosphorGreen else MetaTypeGold).copy(alpha = 0.85f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                     }
 
                     Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))

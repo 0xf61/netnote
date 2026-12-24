@@ -1,5 +1,6 @@
 package com.example.ai
 
+import android.content.Context
 import android.graphics.Bitmap
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.label.ImageLabeling
@@ -21,7 +22,8 @@ data class VisualAiAnalysis(
     val suggestedTitle: String,
     val suggestedTags: List<String>,
     val detectedActions: List<ExtractedActionItem>,
-    val structured: StructuredExtractionResult? = null
+    val structured: StructuredExtractionResult? = null,
+    val vlmExtraction: VlmVisualExtraction? = null
 )
 
 /**
@@ -90,10 +92,43 @@ object LocalVisionAiEngine {
         return runOcr(InputImage.fromBitmap(bitmap, 0))
     }
 
+    /**
+     * Runs real on-device Multimodal VLM inference (MediaPipe tasks-genai `.task`) when a VLM model
+     * is downloaded and active (or explicitly requested), returning null safely on low memory or
+     * when no VLM is installed so callers seamlessly fall back to ML Kit OCR + StructuredAiPipeline.
+     */
+    suspend fun analyzeImageWithLocalVlm(
+        context: Context,
+        bitmap: Bitmap,
+        ocrText: String,
+        userNote: String,
+        preferredModelId: String? = null,
+        fallbackToAnyInstalledVlm: Boolean = false
+    ): VlmVisualExtraction? {
+        val (spec, file) = LocalAiModelManager.resolveActiveVisionModel(
+            context = context,
+            preferredModelId = preferredModelId,
+            fallbackToAnyInstalled = fallbackToAnyInstalledVlm
+        ) ?: return null
+
+        return LocalVlmRuntime.analyzeImage(
+            context = context,
+            modelSpec = spec,
+            modelFile = file,
+            bitmap = bitmap,
+            ocrText = ocrText,
+            userNote = userNote
+        )
+    }
+
     suspend fun analyzeBitmap(
         bitmap: Bitmap,
         sourceAppName: String? = null,
-        sourceAppPackage: String? = null
+        sourceAppPackage: String? = null,
+        context: Context? = null,
+        userNote: String = "",
+        preferredModelId: String? = null,
+        runLocalVlm: Boolean = false
     ): VisualAiAnalysis {
         val inputImage = InputImage.fromBitmap(bitmap, 0)
         val ocrText = runOcr(inputImage)
@@ -122,19 +157,43 @@ object LocalVisionAiEngine {
             .firstOrNull { it.length >= 4 }
             ?.take(52)
 
-        val suggestedTitle = when {
-            structured != null && structured.shouldAutoCreateTaskAndCalendar -> structured.structuredTitle
-            !firstCleanLine.isNullOrBlank() -> firstCleanLine
-            labels.isNotEmpty() -> labels.take(2).joinToString(" · ") { it.labelTr }
-            else -> "Yakalama"
+        val vlmExtraction = if (runLocalVlm && context != null) {
+            analyzeImageWithLocalVlm(
+                context = context,
+                bitmap = bitmap,
+                ocrText = ocrText,
+                userNote = userNote,
+                preferredModelId = preferredModelId,
+                fallbackToAnyInstalledVlm = false
+            )
+        } else {
+            null
         }
 
+        val suggestedTitle = when {
+            vlmExtraction != null && vlmExtraction.headline.isNotBlank() -> vlmExtraction.headline
+            structured != null && structured.shouldAutoCreateTaskAndCalendar -> structured.structuredTitle
+            structured != null && structured.aiHeadline.isNotBlank() &&
+                (structured.copyableValue != null || structured.detailLines.size >= 2) -> structured.aiHeadline
+            !firstCleanLine.isNullOrBlank() -> firstCleanLine
+            labels.isNotEmpty() -> labels.take(2).joinToString(" · ") { it.labelTr }
+            else -> "Not"
+        }
+
+        val allowActionTags = vlmExtraction?.isTask ?: (structured?.shouldAutoCreateTaskAndCalendar == true)
         val tags = buildList {
             structured?.tags?.forEach { add(it) }
             labels.take(2).forEach { obj ->
                 add(obj.labelTr.lowercase().replace(" / ", "-").replace(" ", "-"))
             }
             textAnalysis?.suggestedTags?.take(2)?.forEach { add(it) }
+        }.filterNot { tag ->
+            !allowActionTags && (
+                tag.equals("task", ignoreCase = true) ||
+                    tag.equals("görev", ignoreCase = true) ||
+                    tag.equals("gorev", ignoreCase = true) ||
+                    tag.equals("etkinlik", ignoreCase = true)
+                )
         }.distinct().take(5)
 
         return VisualAiAnalysis(
@@ -142,8 +201,9 @@ object LocalVisionAiEngine {
             detectedObjects = labels,
             suggestedTitle = suggestedTitle,
             suggestedTags = tags,
-            detectedActions = textAnalysis?.extractedActions.orEmpty(),
-            structured = structured
+            detectedActions = if (allowActionTags) textAnalysis?.extractedActions.orEmpty() else emptyList(),
+            structured = structured,
+            vlmExtraction = vlmExtraction
         )
     }
 

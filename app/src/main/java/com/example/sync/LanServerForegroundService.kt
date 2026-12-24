@@ -1,0 +1,134 @@
+package com.example.sync
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.example.MainActivity
+import com.example.R
+
+/**
+ * Lightweight Play-compliant `dataSync` ForegroundService that keeps the embedded
+ * NetNot HTTPS LAN Web UI / P2P Sync server alive while the user switches apps or
+ * opens the vault from a laptop/desktop browser on the same Wi-Fi network.
+ */
+class LanServerForegroundService : Service() {
+
+    companion object {
+        private const val CHANNEL_ID = "netnot_lan_server"
+        private const val NOTIFICATION_ID = 8473
+        private const val ACTION_START = "com.example.sync.ACTION_START_LAN_SERVER"
+        private const val ACTION_STOP = "com.example.sync.ACTION_STOP_LAN_SERVER"
+        private const val EXTRA_URL = "extra_url"
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        @Volatile
+        var onStopRequested: (() -> Unit)? = null
+
+        fun startOrUpdate(context: Context, url: String) {
+            val intent = Intent(context.applicationContext, LanServerForegroundService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_URL, url)
+            }
+            runCatching {
+                ContextCompat.startForegroundService(context.applicationContext, intent)
+            }
+        }
+
+        fun stop(context: Context) {
+            if (!isRunning) return
+            val intent = Intent(context.applicationContext, LanServerForegroundService::class.java)
+            runCatching {
+                context.applicationContext.stopService(intent)
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            isRunning = false
+            onStopRequested?.invoke()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val url = intent?.getStringExtra(EXTRA_URL).orEmpty().ifBlank { "https://0.0.0.0:8473" }
+        ensureChannel()
+        val notification = buildNotification(url)
+        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        } else 0
+        runCatching {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+            isRunning = true
+        }.onFailure {
+            stopSelf()
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        isRunning = false
+        super.onDestroy()
+    }
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val mgr = getSystemService(NotificationManager::class.java) ?: return
+            val existing = mgr.getNotificationChannel(CHANNEL_ID)
+            if (existing == null) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "LAN Web UI & Eşitleme",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Yerel ağdaki şifreli HTTPS Web arayüzü sunucusunu aktif tutar."
+                    setShowBadge(false)
+                }
+                mgr.createNotificationChannel(channel)
+            }
+        }
+    }
+
+    private fun buildNotification(url: String): Notification {
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            10,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopIntent = PendingIntent.getService(
+            this,
+            11,
+            Intent(this, LanServerForegroundService::class.java).apply { action = ACTION_STOP },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("NetNot LAN Web UI Aktif (HTTPS)")
+            .setContentText(url)
+            .setOngoing(true)
+            .setSilent(true)
+            .setContentIntent(openAppIntent)
+            .addAction(0, "Durdur", stopIntent)
+            .build()
+    }
+}

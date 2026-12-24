@@ -90,6 +90,8 @@ import com.example.model.VaultItemType
 import com.example.ui.components.DotMatrixBackdrop
 import com.example.ui.screens.AttachmentImageHelper
 import com.example.ui.screens.CalendarScreen
+import com.example.ui.screens.EssentialNoteDetailScreen
+import com.example.ui.screens.EssentialTaskDetailScreen
 import com.example.ui.screens.NoteEditorScreen
 import com.example.ui.screens.NotesFeedScreen
 import com.example.ui.screens.ProfileAvatarHelper
@@ -100,7 +102,10 @@ import com.example.ui.screens.SyncNetworkScreen
 import com.example.ui.screens.VaultOnboardingScreen
 import com.example.ui.screens.VaultSettingsScreen
 import com.example.ui.screens.VoiceCaptureSheet
+import com.example.sync.P2pSyncState
+import com.example.ui.theme.NetNotOrange
 import com.example.ui.theme.NetNotTheme
+import com.example.ui.theme.PhosphorGreen
 import kotlinx.coroutines.launch
 
 @Composable
@@ -213,32 +218,76 @@ fun NetNotApp(viewModel: NetNotViewModel) {
 
             uiState.editingItem != null -> {
                 val editing = uiState.editingItem!!
-                NoteEditorScreen(
-                    item = editing,
-                    initialPreviewMode = uiState.editorStartInPreview,
-                    activeAiModelName = viewModel.activeAiModelDisplayName(),
-                    spaces = uiState.spaces,
-                    allObjects = uiState.spaceScopedItems,
-                    playbackState = playbackState,
-                    onAnalyzeLocally = viewModel::analyzeLocally,
-                    onFindRelated = viewModel::findRelatedLocally,
-                    onSave = viewModel::saveEditedItem,
-                    onDelete = viewModel::deleteItem,
-                    onClose = viewModel::closeEditor,
-                    onCreateAiTask = viewModel::createTaskFromAiAction,
-                    onOpenWikiLink = viewModel::openItemByWikiTitle,
-                    onOpenRelatedItem = { rel -> viewModel.openEditor(rel, startInPreview = false) },
-                    onExportCalendar = { item ->
+                val exportToCalendar: (com.example.model.VaultItem) -> Unit = { target ->
+                    if (!viewModel.writeToLocalCalendarOrFallback(target)) {
                         runCatching {
-                            context.startActivity(viewModel.buildCalendarExportIntent(item))
+                            context.startActivity(viewModel.buildCalendarExportIntent(target))
                         }.onFailure {
                             viewModel.showMessage("Cihazda takvim uygulaması bulunamadı")
                         }
-                    },
-                    onToggleAudioPlayback = viewModel.voiceManager::togglePlayback,
-                    onOpenVoiceCapture = viewModel::openVoiceCaptureSheet,
-                    onOpenScreenshotAnnotator = viewModel::openScreenshotAnnotator
-                )
+                    }
+                }
+
+                when (uiState.detailMode) {
+                    ItemDetailMode.NOTE_DETAIL -> EssentialNoteDetailScreen(
+                        item = editing,
+                        playbackState = playbackState,
+                        onBack = viewModel::closeEditor,
+                        onOpenEditor = { viewModel.switchDetailMode(ItemDetailMode.EDITOR) },
+                        onOpenTaskDetail = { viewModel.switchDetailMode(ItemDetailMode.TASK_DETAIL) },
+                        onToggleTaskComplete = { viewModel.toggleTaskComplete(editing) },
+                        onConvertToTask = { viewModel.convertNoteToTask(editing) },
+                        onConvertToNote = { viewModel.convertTaskToNote(editing) },
+                        onTogglePin = { viewModel.togglePin(editing) },
+                        onExportCalendar = { exportToCalendar(editing) },
+                        onOpenScreenshotAnnotator = viewModel::openScreenshotAnnotator,
+                        onToggleAudioPlayback = viewModel.voiceManager::togglePlayback,
+                        onDelete = { viewModel.deleteItem(editing) },
+                        hasLocalVlm = localAiModels.any {
+                            it.spec.supportsVision && it.status == com.example.ai.ModelDownloadStatus.DOWNLOADED
+                        },
+                        onOpenAiSettings = {
+                            viewModel.closeEditor()
+                            viewModel.selectDestination(MainDestination.VAULT)
+                        },
+                        onReanalyzeWithVlm = { viewModel.reanalyzeItemWithLocalVlm(editing) }
+                    )
+
+                    ItemDetailMode.TASK_DETAIL -> EssentialTaskDetailScreen(
+                        item = editing,
+                        onBack = viewModel::closeEditor,
+                        onOpenNoteDetail = { viewModel.switchDetailMode(ItemDetailMode.NOTE_DETAIL) },
+                        onOpenEditor = { viewModel.switchDetailMode(ItemDetailMode.EDITOR) },
+                        onToggleTaskComplete = { viewModel.toggleTaskComplete(editing) },
+                        onConvertToNote = { viewModel.convertTaskToNote(editing) },
+                        onUpdateTaskSchedule = { dueMs, repeatRule ->
+                            viewModel.updateTaskSchedule(editing, dueMs, repeatRule)
+                        },
+                        onExportCalendar = { exportToCalendar(editing) },
+                        onDelete = { viewModel.deleteItem(editing) }
+                    )
+
+                    ItemDetailMode.EDITOR -> NoteEditorScreen(
+                        item = editing,
+                        initialPreviewMode = uiState.editorStartInPreview,
+                        activeAiModelName = viewModel.activeAiModelDisplayName(),
+                        spaces = uiState.spaces,
+                        allObjects = uiState.spaceScopedItems,
+                        playbackState = playbackState,
+                        onAnalyzeLocally = viewModel::analyzeLocally,
+                        onFindRelated = viewModel::findRelatedLocally,
+                        onSave = viewModel::saveEditedItem,
+                        onDelete = viewModel::deleteItem,
+                        onClose = viewModel::closeEditor,
+                        onCreateAiTask = viewModel::createTaskFromAiAction,
+                        onOpenWikiLink = viewModel::openItemByWikiTitle,
+                        onOpenRelatedItem = { rel -> viewModel.openNoteDetail(rel) },
+                        onExportCalendar = exportToCalendar,
+                        onToggleAudioPlayback = viewModel.voiceManager::togglePlayback,
+                        onOpenVoiceCapture = viewModel::openVoiceCaptureSheet,
+                        onOpenScreenshotAnnotator = viewModel::openScreenshotAnnotator
+                    )
+                }
             }
 
             else -> {
@@ -259,6 +308,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                     drawerContent = {
                         NetNotLeftProfileDrawer(
                             uiState = uiState,
+                            syncState = syncState,
                             onEditProfile = {
                                 coroutineScope.launch { drawerState.close() }
                                 showProfileEditDialog = true
@@ -401,6 +451,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                             feedFilter = uiState.feedFilter,
                                             selectedTag = uiState.selectedTag,
                                             availableTags = uiState.availableTags,
+                                            availableSources = uiState.availableSources,
                                             searchQuery = uiState.searchQuery,
                                             playbackState = playbackState,
                                             onToggleGridView = viewModel::toggleNotesGridView,
@@ -414,12 +465,13 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                             onFilterChange = viewModel::setFeedFilter,
                                             onTagClick = viewModel::setSelectedTag,
                                             onSearchChange = viewModel::setSearchQuery,
-                                            onItemClick = { item -> viewModel.openEditor(item, startInPreview = false) },
+                                            onItemClick = { item -> viewModel.openNoteDetail(item) },
+                                            onTaskClick = { task -> viewModel.openTaskDetail(task) },
                                             onItemDoubleTap = { item ->
                                                 if (item.isTaskNote) {
                                                     viewModel.toggleTaskComplete(item)
                                                 } else {
-                                                    viewModel.openEditor(item, startInPreview = true)
+                                                    viewModel.openEditor(item, startInPreview = false)
                                                 }
                                             },
                                             onToggleTaskComplete = viewModel::toggleTaskComplete,
@@ -430,8 +482,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                             onCopyFeedback = viewModel::showMessage,
                                             onToggleAudioPlayback = viewModel.voiceManager::togglePlayback,
                                             onCreateObject = { objType ->
-                                                val due = if (objType == VaultItemType.TASK) System.currentTimeMillis() else null
-                                                viewModel.openNewItem(objType, due)
+                                                viewModel.openNewItem(objType, null)
                                             },
                                             onOpenVoiceCapture = viewModel::openVoiceCaptureSheet,
                                             onPageChanged = { page -> homePagerPage = page },
@@ -442,7 +493,13 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                             allItems = uiState.spaceScopedItems,
                                             selectedDayMillis = uiState.selectedCalendarDayMillis,
                                             onSelectDay = viewModel::selectCalendarDay,
-                                            onItemClick = { item -> viewModel.openEditor(item, startInPreview = false) },
+                                            onItemClick = { item ->
+                                                if (item.isTaskNote && !item.hasImageAttachment) {
+                                                    viewModel.openTaskDetail(item)
+                                                } else {
+                                                    viewModel.openNoteDetail(item)
+                                                }
+                                            },
                                             onToggleTaskComplete = viewModel::toggleTaskComplete,
                                             onDeleteItem = viewModel::deleteItem,
                                             onAddTaskForDay = { dayMs -> viewModel.openNewItem(VaultItemType.TASK, dayMs) },
@@ -455,14 +512,18 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                             syncState = syncState,
                                             settings = uiState.settings,
                                             vaultFingerprint = uiState.vaultFingerprint,
+                                            webSessionKeyHashParam = viewModel.getLanWebSessionKeyHashParam(),
+                                            onEnsureServerActive = viewModel::ensureLanServerLiveIfEnabled,
                                             onToggleP2p = viewModel::setP2pSyncEnabled,
                                             onToggleWebUi = viewModel::setLanWebUiEnabled,
                                             onSyncAllNow = viewModel.syncManager::syncAllPeersNow,
+                                            onToggleManualDiscovery = viewModel::toggleManualLanDiscovery,
                                             onManualPeerSync = { host, port ->
                                                 viewModel.syncManager.syncManualPeer(host, port) { msg ->
                                                     viewModel.showMessage(msg)
                                                 }
                                             },
+                                            onRemovePeer = viewModel::removeSavedPeer,
                                             onCopyMessage = viewModel::showMessage,
                                             modifier = Modifier.weight(1f)
                                         )
@@ -481,12 +542,15 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                             onStartCalibrateKey = viewModel::startCalibratingEssentialKey,
                                             onCancelCalibrateKey = viewModel::cancelCalibratingEssentialKey,
                                             onDownloadAiModel = viewModel::downloadLocalAiModel,
+                                            onImportCustomVlm = viewModel::importCustomVlmModel,
                                             onCancelAiDownload = viewModel::cancelLocalAiDownload,
                                             onDeleteAiModel = viewModel::deleteLocalAiModel,
                                             onSelectAiModel = viewModel::selectLocalAiModel,
                                             onWidgetPrivacyMaskChange = viewModel::setWidgetPrivacyMask,
                                             onDeviceAliasChange = viewModel::setDeviceAlias,
                                             onOpenSpaceManager = viewModel::openSpaceManagerSheet,
+                                            onExportEncryptedBackup = viewModel::exportEncryptedBackupToUri,
+                                            onImportEncryptedBackup = viewModel::importEncryptedBackupFromUri,
                                             onCopyFeedback = viewModel::showMessage,
                                             modifier = Modifier.weight(1f)
                                         )
@@ -539,6 +603,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
 @Composable
 private fun NetNotLeftProfileDrawer(
     uiState: NetNotUiState,
+    syncState: P2pSyncState,
     onEditProfile: () -> Unit,
     onSelectSpace: (String) -> Unit,
     onOpenSpaceManager: () -> Unit,
@@ -641,6 +706,15 @@ private fun NetNotLeftProfileDrawer(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                        }
+                        if (dest == MainDestination.SYNC && syncState.serverRunning) {
+                            val dotColor = if (syncState.hasUnreachablePeer) NetNotOrange else PhosphorGreen
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
                         }
                     }
                 }

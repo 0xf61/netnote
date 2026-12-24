@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.netnot.kxvqrm"
     minSdk = 24
     targetSdk = 37
-    versionCode = 9
-    versionName = "9.0"
+    versionCode = 19
+    versionName = "19.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -67,6 +67,11 @@ android {
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
+  }
+  packaging {
+    jniLibs {
+      excludes += listOf("**/libmediapipe_tasks_vision_jni.so")
+    }
   }
 }
 
@@ -123,6 +128,9 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.mlkit.text.recognition)
   implementation(libs.mlkit.image.labeling)
+  implementation(libs.mediapipe.tasks.genai)
+  implementation(libs.mediapipe.tasks.vision)
+  implementation(libs.zxing.core)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

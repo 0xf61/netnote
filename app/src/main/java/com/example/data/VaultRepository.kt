@@ -496,6 +496,35 @@ class VaultRepository(
         saveItem(item.copy(isCompleted = !item.isCompleted))
     }
 
+    suspend fun getAllActiveItemsSnapshot(): List<VaultItem> = withContext(Dispatchers.Default) {
+        if (!crypto.isUnlocked()) return@withContext emptyList()
+        dao.getAllEncryptedItemsForSync()
+            .filter { !it.isDeleted }
+            .mapNotNull { entity ->
+                decryptForSpace(entity.spaceId, entity.encryptedPayload)?.let { json ->
+                    VaultItem.fromPayloadJson(json)?.copy(
+                        spaceId = entity.spaceId,
+                        keyVersion = entity.keyVersion
+                    )
+                }
+            }
+            .filter { !it.isDeleted }
+            .sortedWith(compareByDescending<VaultItem> { it.isPinned }.thenByDescending { it.updatedAt })
+    }
+
+    suspend fun toggleTaskCompletedById(itemId: String): Boolean = withContext(Dispatchers.Default) {
+        if (!crypto.isUnlocked()) return@withContext false
+        val entity = dao.getById(itemId) ?: return@withContext false
+        if (entity.isDeleted) return@withContext false
+        val plainJson = decryptForSpace(entity.spaceId, entity.encryptedPayload) ?: return@withContext false
+        val parsed = VaultItem.fromPayloadJson(plainJson)?.copy(
+            spaceId = entity.spaceId,
+            keyVersion = entity.keyVersion
+        ) ?: return@withContext false
+        saveItem(parsed.copy(isCompleted = !parsed.isCompleted))
+        true
+    }
+
     suspend fun switchRecoveryPhrase(newPhrase: String, reEncryptExisting: Boolean): Int =
         withContext(Dispatchers.Default) {
             val existingPersonal = if (reEncryptExisting && crypto.isUnlocked()) {
@@ -580,26 +609,35 @@ class VaultRepository(
 
     suspend fun refreshWidgetCache() = withContext(Dispatchers.Default) {
         val prefs = preferences.getCurrentSettings()
-        val entities = dao.getAllEncryptedItemsForSync().filter { !it.isDeleted }
-        val decrypted = if (crypto.isUnlocked()) {
-            entities.mapNotNull { e ->
-                decryptForSpace(e.spaceId, e.encryptedPayload)?.let { VaultItem.fromPayloadJson(it) }
-            }.filter { !it.isDeleted }
-                .sortedWith(compareByDescending<VaultItem> { it.isPinned }.thenByDescending { it.updatedAt })
+        val decrypted = getAllActiveItemsSnapshot()
+
+        val upcomingPool = decrypted
+            .filter { it.dueDateMillis != null || it.isTaskNote }
+            .sortedWith(
+                compareBy<VaultItem> { it.isCompleted }
+                    .thenBy { it.dueDateMillis ?: Long.MAX_VALUE }
+                    .thenByDescending { it.updatedAt }
+            )
+
+        val widgetItems = if (upcomingPool.isNotEmpty()) {
+            upcomingPool.take(4)
         } else {
-            emptyList()
+            decrypted.take(4)
         }
 
         val pendingTasksCount = decrypted.count { it.isTaskNote && !it.isCompleted }
         val totalNotesCount = decrypted.size
         val previewArray = JSONArray()
-        decrypted.take(3).forEach { item ->
+        widgetItems.forEach { item ->
             previewArray.put(
                 JSONObject().apply {
                     put("id", item.id)
                     put("type", item.type.name)
                     put("title", if (prefs.widgetPrivacyMask) "••• ŞİFRELİ KAYIT •••" else item.title.ifBlank { "Başlıksız" })
                     put("completed", item.isCompleted)
+                    put("isTask", item.isTaskNote)
+                    put("dueDateMillis", item.dueDateMillis ?: -1L)
+                    put("priority", item.priority.name)
                 }
             )
         }

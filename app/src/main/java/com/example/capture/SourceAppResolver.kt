@@ -182,6 +182,12 @@ object SourceAppResolver {
         return null
     }
 
+    fun detectForegroundAppFromContext(context: Context): SourceAppInfo? {
+        val selfPkg = context.packageName
+        val usagePkg = queryRecentForegroundPackage(context, selfPkg) ?: return null
+        return resolvePackage(context, usagePkg)
+    }
+
     fun hasUsageStatsPermission(context: Context): Boolean {
         return runCatching {
             val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager

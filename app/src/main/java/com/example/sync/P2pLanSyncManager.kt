@@ -1,6 +1,8 @@
 package com.example.sync
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
@@ -10,6 +12,7 @@ import com.example.model.SyncBlobDto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,13 +26,20 @@ import java.io.ByteArrayOutputStream
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLServerSocket
+import javax.net.ssl.SSLSocket
 
 data class P2pSyncState(
     val serverRunning: Boolean = false,
+    val isTlsEnabled: Boolean = true,
     val webUiEnabled: Boolean = false,
     val localIpAddress: String = "0.0.0.0",
     val port: Int = 8473,
@@ -61,6 +71,7 @@ class P2pLanSyncManager(
         context.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private var multicastLock: WifiManager.MulticastLock? = null
 
+    private val serverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
     private var registrationListener: NsdManager.RegistrationListener? = null
@@ -69,6 +80,22 @@ class P2pLanSyncManager(
 
     private val _state = MutableStateFlow(P2pSyncState(localIpAddress = resolveLocalIpv4()))
     val state: StateFlow<P2pSyncState> = _state.asStateFlow()
+
+    init {
+        LanServerForegroundService.onStopRequested = {
+            stop()
+        }
+    }
+
+    fun refreshLocalNetworkStatus() {
+        val ip = resolveLocalIpv4()
+        val cur = _state.value
+        _state.value = cur.copy(localIpAddress = ip)
+        if (cur.serverRunning && cur.webUiEnabled) {
+            val scheme = if (cur.isTlsEnabled) "https" else "http"
+            LanServerForegroundService.startOrUpdate(context, "$scheme://$ip:${cur.port}")
+        }
+    }
 
     fun start(port: Int, enableP2pDiscovery: Boolean, enableWebUi: Boolean, deviceAlias: String) {
         val localIp = resolveLocalIpv4()
@@ -83,17 +110,72 @@ class P2pLanSyncManager(
             return
         }
 
-        if (serverSocket == null || serverSocket?.isClosed == true) {
-            startEmbeddedServer(port, deviceAlias)
+        if (serverSocket == null || serverSocket?.isClosed == true || !_state.value.serverRunning) {
+            startEmbeddedServer(port, deviceAlias, keepForeground = enableWebUi)
+        } else if (enableWebUi) {
+            val scheme = if (_state.value.isTlsEnabled) "https" else "http"
+            LanServerForegroundService.startOrUpdate(context, "$scheme://$localIp:${_state.value.port}")
+        } else {
+            LanServerForegroundService.stop(context)
         }
 
-        if (enableP2pDiscovery) {
-            acquireMulticastLock()
-            registerMdnsService(port, deviceAlias)
-            startMdnsDiscovery()
+        // CRITICAL: Never invoke NsdManager.discoverServices() or registerService() at startup,
+        // because Android 16+ shows a blocking "Choose a device to connect" system popup.
+        // Instead, silently restore previously paired peers and check reachability in the background
+        // (green dot when reachable, orange dot when unreachable). Discovery runs ONLY on user tap.
+        if (!enableP2pDiscovery) {
+            stopManualDiscovery()
         } else {
-            stopMdns()
+            scope.launch(Dispatchers.IO) {
+                loadSavedPeersIfNeeded()
+                val saved = _state.value.peers
+                if (saved.isNotEmpty()) {
+                    syncAllPeersNow()
+                } else {
+                    _state.value = _state.value.copy(
+                        hasUnreachablePeer = false
+                    )
+                }
+            }
         }
+    }
+
+    /**
+     * Explicitly triggered ONLY when the user taps "Cihaz Ara / Eşleştir" in Sync settings.
+     */
+    fun startManualDiscovery(port: Int, deviceAlias: String) {
+        val localIp = resolveLocalIpv4()
+        _state.value = _state.value.copy(
+            localIpAddress = localIp,
+            port = port,
+            statusLine = "Ağda cihaz aranıyor..."
+        )
+        if (serverSocket == null || serverSocket?.isClosed == true) {
+            startEmbeddedServer(port, deviceAlias, keepForeground = _state.value.webUiEnabled)
+        }
+        acquireMulticastLock()
+        registerMdnsService(port, deviceAlias)
+        startMdnsDiscovery()
+    }
+
+    fun stopManualDiscovery() {
+        stopMdns()
+        releaseMulticastLock()
+        _state.value = _state.value.copy(
+            isDiscovering = false,
+            statusLine = if (_state.value.hasUnreachablePeer) "Eşe ulaşılamıyor" else _state.value.statusLine
+        )
+    }
+
+    fun removeSavedPeer(host: String, port: Int) {
+        val remaining = _state.value.peers.filterNot { it.host == host && it.port == port }
+        val stillUnreachable = remaining.any { it.vaultMatch != true && it.statusMessage.contains("Ulaşılam", ignoreCase = true) }
+        _state.value = _state.value.copy(
+            peers = remaining,
+            hasUnreachablePeer = stillUnreachable,
+            statusLine = if (remaining.isEmpty()) "Hazır" else _state.value.statusLine
+        )
+        persistPeersAsync(remaining)
     }
 
     fun updateWebUiFlag(enabled: Boolean) {
@@ -103,6 +185,7 @@ class P2pLanSyncManager(
     fun stop() {
         stopMdns()
         releaseMulticastLock()
+        LanServerForegroundService.stop(context)
         serverJob?.cancel()
         serverJob = null
         try {
@@ -186,18 +269,40 @@ class P2pLanSyncManager(
                 statusLine = msg,
                 lastSyncMillis = if (reachable) System.currentTimeMillis() else _state.value.lastSyncMillis
             )
+            persistPeersAsync(updatedPeers)
             withContext(Dispatchers.Main) { onResult(msg) }
         }
     }
 
+    private fun openLanConnection(scheme: String, host: String, port: Int, path: String): HttpURLConnection {
+        val conn = URL("$scheme://$host:$port$path").openConnection() as HttpURLConnection
+        if (conn is HttpsURLConnection) {
+            conn.sslSocketFactory = LanTlsCertificateManager.createLanTrustingSslSocketFactory()
+            conn.hostnameVerifier = HostnameVerifier { _, _ -> true }
+        }
+        return conn
+    }
+
     private suspend fun syncWithPeer(host: String, port: Int): Int {
+        val schemes = listOf("https", "http")
+        for (scheme in schemes) {
+            val res = trySyncWithPeerScheme(scheme, host, port)
+            if (res >= -1) return res
+        }
+        updatePeerStatus(host, port, vaultMatch = null, msg = "Ulaşılamadı")
+        return -1
+    }
+
+    /**
+     * Returns >= 0 on success, -1 on vault fingerprint mismatch, -2 on transport failure (try next scheme).
+     */
+    private suspend fun trySyncWithPeerScheme(scheme: String, host: String, port: Int): Int {
         return try {
             val localFp = repository.crypto.getVaultFingerprint()
             if (localFp.isEmpty()) return -1
 
             // Step 1: Verify remote vault fingerprint matches our Recovery Phrase key!
-            val infoUrl = URL("http://$host:$port/api/v1/info")
-            val infoConn = (infoUrl.openConnection() as HttpURLConnection).apply {
+            val infoConn = openLanConnection(scheme, host, port, "/api/v1/info").apply {
                 connectTimeout = 2500
                 readTimeout = 2500
                 requestMethod = "GET"
@@ -213,7 +318,7 @@ class P2pLanSyncManager(
             if (!isMatch) return -1
 
             // Step 2: Pull encrypted blobs from peer
-            val getConn = (URL("http://$host:$port/api/v1/blobs").openConnection() as HttpURLConnection).apply {
+            val getConn = openLanConnection(scheme, host, port, "/api/v1/blobs").apply {
                 connectTimeout = 3000
                 readTimeout = 4000
                 requestMethod = "GET"
@@ -232,7 +337,7 @@ class P2pLanSyncManager(
                 put("blobs", arr)
             }.toString()
 
-            val postConn = (URL("http://$host:$port/api/v1/blobs").openConnection() as HttpURLConnection).apply {
+            val postConn = openLanConnection(scheme, host, port, "/api/v1/blobs").apply {
                 connectTimeout = 3000
                 readTimeout = 4000
                 requestMethod = "POST"
@@ -247,41 +352,63 @@ class P2pLanSyncManager(
                 host,
                 port,
                 vaultMatch = true,
-                msg = "E2E Eşitlendi",
+                msg = "E2E Eşitlendi (${scheme.uppercase()})",
                 syncTime = System.currentTimeMillis()
             )
             applied
         } catch (_: Exception) {
-            updatePeerStatus(host, port, vaultMatch = null, msg = "Ulaşılamadı")
-            -1
+            -2
         }
     }
 
-    private fun startEmbeddedServer(port: Int, deviceAlias: String) {
+    private fun startEmbeddedServer(port: Int, deviceAlias: String, keepForeground: Boolean) {
         serverJob?.cancel()
-        serverJob = scope.launch(Dispatchers.IO) {
+        try {
+            serverSocket?.close()
+        } catch (_: Exception) {
+        }
+        serverSocket = null
+
+        serverJob = serverScope.launch {
+            val localIp = resolveLocalIpv4()
             try {
-                val server = ServerSocket(port)
-                serverSocket = server
-                val boundPort = server.localPort
+                val sslContext = LanTlsCertificateManager.createServerSslContext(context.applicationContext, localIp)
+                val sslServer = sslContext.serverSocketFactory.createServerSocket() as SSLServerSocket
+                sslServer.reuseAddress = true
+                sslServer.bind(InetSocketAddress(InetAddress.getByName("0.0.0.0"), port), 50)
+                val preferredProtocols = sslServer.supportedProtocols.filter {
+                    it == "TLSv1.3" || it == "TLSv1.2"
+                }
+                if (preferredProtocols.isNotEmpty()) {
+                    sslServer.enabledProtocols = preferredProtocols.toTypedArray()
+                }
+                serverSocket = sslServer
+                val boundPort = sslServer.localPort
+                val liveIp = resolveLocalIpv4()
                 _state.value = _state.value.copy(
                     serverRunning = true,
+                    isTlsEnabled = true,
                     port = boundPort,
-                    localIpAddress = resolveLocalIpv4(),
-                    statusLine = "E2E LAN düğümü aktif :$boundPort"
+                    localIpAddress = liveIp,
+                    statusLine = "Açık · Port $boundPort dinliyor (HTTPS)"
                 )
-                while (isActive && !server.isClosed) {
+                if (keepForeground || _state.value.webUiEnabled) {
+                    LanServerForegroundService.startOrUpdate(context, "https://$liveIp:$boundPort")
+                }
+
+                while (isActive && !sslServer.isClosed) {
                     val client = try {
-                        server.accept()
+                        sslServer.accept()
                     } catch (_: Exception) {
                         break
                     }
-                    launch { handleClientSocket(client, deviceAlias) }
+                    launch(Dispatchers.IO) { handleClientSocket(client, deviceAlias) }
                 }
             } catch (e: Exception) {
+                LanServerForegroundService.stop(context)
                 _state.value = _state.value.copy(
                     serverRunning = false,
-                    statusLine = "Sunucu portu açılamadı: ${e.localizedMessage ?: "Port meşgul"}"
+                    statusLine = "HTTPS sunucusu başlatılamadı: ${e.localizedMessage ?: "Port meşgul"}"
                 )
             }
         }
@@ -289,7 +416,10 @@ class P2pLanSyncManager(
 
     private suspend fun handleClientSocket(socket: Socket, deviceAlias: String) {
         try {
-            socket.soTimeout = 10000
+            socket.soTimeout = 15000
+            if (socket is SSLSocket) {
+                socket.startHandshake()
+            }
             val input = BufferedInputStream(socket.getInputStream())
             val rawHeaderBytes = ByteArrayOutputStream()
             var curr: Int
@@ -393,6 +523,10 @@ class P2pLanSyncManager(
                     }
                 }
 
+                method == "GET" && path == "/favicon.ico" -> {
+                    writeHttpResponse(output, "204 No Content", "image/x-icon", "")
+                }
+
                 else -> {
                     writeHttpResponse(output, "404 Not Found", "text/plain; charset=utf-8", "Not Found")
                 }
@@ -494,7 +628,8 @@ class P2pLanSyncManager(
                             val updated = _state.value.peers
                                 .filterNot { it.host == hostIp && it.port == resolved.port } + peer
                             _state.value = _state.value.copy(peers = updated)
-                            // Automatic P2P sync as soon as a peer is discovered!
+                            persistPeersAsync(updated)
+                            // Automatic P2P sync as soon as a peer is discovered during manual pairing!
                             scope.launch(Dispatchers.IO) {
                                 syncWithPeer(hostIp, resolved.port)
                             }
@@ -505,8 +640,11 @@ class P2pLanSyncManager(
             }
 
             override fun onServiceLost(service: NsdServiceInfo) {
+                // Keep paired peers in list so silent reachability shows orange light instead of disappearing
                 _state.value = _state.value.copy(
-                    peers = _state.value.peers.filterNot { it.serviceName == service.serviceName }
+                    peers = _state.value.peers.map { p ->
+                        if (p.serviceName == service.serviceName) p.copy(statusMessage = "Ulaşılamıyor") else p
+                    }
                 )
             }
 
@@ -575,6 +713,49 @@ class P2pLanSyncManager(
             )
         }
         _state.value = _state.value.copy(peers = updated)
+        persistPeersAsync(updated)
+    }
+
+    private suspend fun loadSavedPeersIfNeeded() {
+        if (_state.value.peers.isNotEmpty()) return
+        val rawJson = runCatching { repository.preferences.getCurrentSettings().savedPeersJson }.getOrDefault("[]")
+        val arr = runCatching { JSONArray(rawJson) }.getOrDefault(JSONArray())
+        val loaded = mutableListOf<DiscoveredPeer>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val host = o.optString("host", "").trim()
+            val port = o.optInt("port", 8473)
+            if (host.isNotBlank()) {
+                loaded.add(
+                    DiscoveredPeer(
+                        serviceName = o.optString("serviceName", host),
+                        host = host,
+                        port = port,
+                        vaultMatch = null,
+                        statusMessage = "Kontrol ediliyor"
+                    )
+                )
+            }
+        }
+        if (loaded.isNotEmpty()) {
+            _state.value = _state.value.copy(peers = loaded)
+        }
+    }
+
+    private fun persistPeersAsync(peers: List<DiscoveredPeer>) {
+        scope.launch(Dispatchers.IO) {
+            val arr = JSONArray()
+            peers.forEach { p ->
+                arr.put(
+                    JSONObject().apply {
+                        put("serviceName", p.serviceName)
+                        put("host", p.host)
+                        put("port", p.port)
+                    }
+                )
+            }
+            runCatching { repository.preferences.savePeersJson(arr.toString()) }
+        }
     }
 
     private fun acquireMulticastLock() {
@@ -600,21 +781,56 @@ class P2pLanSyncManager(
     }
 
     fun resolveLocalIpv4(): String {
+        // 1. Prefer active Wi-Fi network IPv4 from ConnectivityManager LinkProperties
+        runCatching {
+            val cm = context.applicationContext.getSystemService(ConnectivityManager::class.java)
+            if (cm != null) {
+                val networks = listOfNotNull(cm.activeNetwork) + cm.allNetworks.toList()
+                for (net in networks.distinct()) {
+                    val caps = cm.getNetworkCapabilities(net) ?: continue
+                    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                    ) {
+                        val lp = cm.getLinkProperties(net) ?: continue
+                        val ipv4 = lp.linkAddresses
+                            .mapNotNull { it.address as? Inet4Address }
+                            .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+                            ?.hostAddress
+                        if (!ipv4.isNullOrBlank()) return ipv4
+                    }
+                }
+            }
+        }
+
+        // 2. Fallback to NetworkInterfaces prioritizing wlan/ap/eth interfaces and RFC1918 LAN ranges
         return try {
+            val candidates = mutableListOf<Pair<Int, String>>()
             val interfaces = NetworkInterface.getNetworkInterfaces()
             while (interfaces.hasMoreElements()) {
                 val iface = interfaces.nextElement()
                 if (!iface.isUp || iface.isLoopback) continue
+                val name = iface.name.orEmpty().lowercase()
+                if (name.startsWith("tun") || name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("dummy")) {
+                    continue
+                }
                 val addrs = iface.inetAddresses
                 while (addrs.hasMoreElements()) {
                     val addr = addrs.nextElement()
-                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                    if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
                         val ip = addr.hostAddress ?: continue
-                        if (!ip.startsWith("127.")) return ip
+                        if (ip.startsWith("127.")) continue
+                        val priority = when {
+                            name.startsWith("wlan") || name.startsWith("swlan") || name.startsWith("ap") -> 0
+                            name.startsWith("eth") -> 1
+                            ip.startsWith("192.168.") -> 2
+                            ip.startsWith("10.") -> 3
+                            else -> 4
+                        }
+                        candidates.add(priority to ip)
                     }
                 }
             }
-            "127.0.0.1"
+            candidates.minByOrNull { it.first }?.second ?: "127.0.0.1"
         } catch (_: Exception) {
             "127.0.0.1"
         }
