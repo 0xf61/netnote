@@ -50,7 +50,11 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ai.TaskContext
+import com.example.ai.TaskContextClassifier
 import com.example.model.VaultItem
+import com.example.ai.TaskContext
+import com.example.ai.TaskContextClassifier
 import com.example.model.VaultItemType
 import com.example.ui.startOfDayMillis
 import com.example.ui.theme.DangerCrimson
@@ -119,13 +123,15 @@ fun EssentialHubSection(
         quickTaskDraft = ""
     }
 
-    val pendingTasks = remember(allSpaceItems) {
-        allSpaceItems
-            .filter { it.isTaskNote && !it.isCompleted && !it.isDeleted }
-            .sortedWith(
-                compareBy<VaultItem> { it.dueDateMillis ?: Long.MAX_VALUE }
-                    .thenByDescending { it.updatedAt }
-            )
+    var selectedContext by remember { mutableStateOf<TaskContext?>(null) }
+
+    val pendingTasks = remember(allSpaceItems, selectedContext, tomorrowStart) {
+        val raw = allSpaceItems.filter { it.isTaskNote && !it.isCompleted && !it.isDeleted }
+        TaskContextClassifier.sortTasksForContext(
+            tasks = raw,
+            selectedContext = selectedContext,
+            tomorrowStartMillis = tomorrowStart
+        )
     }
 
     val todayOrOverdueCount = remember(pendingTasks, tomorrowStart) {
@@ -271,6 +277,44 @@ fun EssentialHubSection(
                         }
                     }
 
+                    // Zero-GPS GTD Context Switch (All / Home / Outside / Work)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val options: List<Pair<String, TaskContext?>> = listOf(
+                            "All" to null,
+                            "Home" to TaskContext.HOME,
+                            "Outside" to TaskContext.OUTSIDE,
+                            "Work" to TaskContext.WORK
+                        )
+                        options.forEach { (label, ctx) ->
+                            val active = selectedContext == ctx
+                            Surface(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedContext = ctx
+                                },
+                                shape = CircleShape,
+                                color = if (active) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.background,
+                                modifier = Modifier.testTag("for_you_ctx_${label.lowercase(Locale.ENGLISH)}")
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = if (active) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+
                     if (visibleTasks.isEmpty()) {
                         Column(
                             modifier = Modifier
@@ -390,13 +434,30 @@ fun EssentialHubSection(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (dateLabel.isNotBlank()) {
+                                    val taskContext = remember(task.id, task.title, task.content, task.tags, task.ocrText) {
+                                        TaskContextClassifier.classify(task)
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (dateLabel.isNotBlank()) {
+                                            Text(
+                                                text = dateLabel,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = if (isUrgent && !task.isCompleted) FontWeight.SemiBold else FontWeight.Medium
+                                                ),
+                                                color = if (isUrgent && !task.isCompleted) DangerCrimson else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                         Text(
-                                            text = dateLabel,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = if (isUrgent && !task.isCompleted) FontWeight.SemiBold else FontWeight.Medium
-                                            ),
-                                            color = if (isUrgent && !task.isCompleted) DangerCrimson else MaterialTheme.colorScheme.onSurfaceVariant
+                                            text = if (taskContext == TaskContext.ANYWHERE) "Any" else taskContext.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                            color = if (selectedContext != null && taskContext == selectedContext) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                            }
                                         )
                                     }
                                 }
