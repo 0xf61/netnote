@@ -582,12 +582,11 @@ object StructuredAiPipeline {
             sourceAppPackage = effectiveSourceAppPackage
         )
 
-        // Optional Remote Vision AI (Ollama / OpenRouter / OpenAI-Compatible), falling back to Local VLM
+        // Optional Remote Vision AI (Ollama / OpenRouter / OpenAI-Compatible); otherwise offline ML Kit OCR + StructuredAiPipeline
         val loadedSettings = runCatching {
             VaultPreferences(context).getCurrentSettings()
         }.getOrNull()
         val effectiveRemoteConfig = remoteConfig ?: loadedSettings?.remoteAiConfig
-        val activeModelId = loadedSettings?.activeLocalAiModelId
         val remoteVlmResult = if (attachedBitmap != null && effectiveRemoteConfig?.isConfigured == true) {
             RemoteVisionAiClient.analyzeImage(
                 config = effectiveRemoteConfig,
@@ -598,18 +597,7 @@ object StructuredAiPipeline {
         } else {
             null
         }
-        val vlmResult = remoteVlmResult ?: if (attachedBitmap != null) {
-            LocalVisionAiEngine.analyzeImageWithLocalVlm(
-                context = context,
-                bitmap = attachedBitmap,
-                ocrText = mergedOcrText.orEmpty(),
-                userNote = sourceItem.userNoteText.ifBlank { sourceItem.title },
-                preferredModelId = activeModelId,
-                fallbackToAnyInstalledVlm = forceRunLocalVlm
-            )
-        } else {
-            null
-        }
+        val vlmResult = remoteVlmResult
 
         val vlmAllowsTask = when {
             vlmResult != null -> vlmResult.isTask || (extraction.intent == AiIntent.BILL_PAYMENT && extraction.amountText != null)
@@ -724,11 +712,7 @@ object StructuredAiPipeline {
 
         if (!shouldSyncCalendar) {
             val vlmNotice = if (vlmResult != null && (changed || forceRunLocalVlm)) {
-                if (remoteVlmResult != null) {
-                    "Harici Vision AI analizi tamamlandı (${vlmResult.modelName})"
-                } else {
-                    "Yerel VLM analizi tamamlandı (${vlmResult.modelName})"
-                }
+                "Harici Vision AI analizi tamamlandı (${vlmResult.modelName})"
             } else {
                 null
             }

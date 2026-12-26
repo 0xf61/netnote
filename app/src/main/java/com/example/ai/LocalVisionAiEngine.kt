@@ -1,9 +1,7 @@
 package com.example.ai
 
-import android.content.Context
 import android.graphics.Bitmap
 import com.example.data.local.RemoteAiConfig
-import com.example.data.local.RemoteAiProvider
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
@@ -94,43 +92,11 @@ object LocalVisionAiEngine {
         return runOcr(InputImage.fromBitmap(bitmap, 0))
     }
 
-    /**
-     * Runs real on-device Multimodal VLM inference (MediaPipe tasks-genai `.task`) when a VLM model
-     * is downloaded and active (or explicitly requested), returning null safely on low memory or
-     * when no VLM is installed so callers seamlessly fall back to ML Kit OCR + StructuredAiPipeline.
-     */
-    suspend fun analyzeImageWithLocalVlm(
-        context: Context,
-        bitmap: Bitmap,
-        ocrText: String,
-        userNote: String,
-        preferredModelId: String? = null,
-        fallbackToAnyInstalledVlm: Boolean = false
-    ): VlmVisualExtraction? {
-        val (spec, file) = LocalAiModelManager.resolveActiveVisionModel(
-            context = context,
-            preferredModelId = preferredModelId,
-            fallbackToAnyInstalled = fallbackToAnyInstalledVlm
-        ) ?: return null
-
-        return LocalVlmRuntime.analyzeImage(
-            context = context,
-            modelSpec = spec,
-            modelFile = file,
-            bitmap = bitmap,
-            ocrText = ocrText,
-            userNote = userNote
-        )
-    }
-
     suspend fun analyzeBitmap(
         bitmap: Bitmap,
         sourceAppName: String? = null,
         sourceAppPackage: String? = null,
-        context: Context? = null,
         userNote: String = "",
-        preferredModelId: String? = null,
-        runLocalVlm: Boolean = false,
         remoteConfig: RemoteAiConfig? = null
     ): VisualAiAnalysis {
         val inputImage = InputImage.fromBitmap(bitmap, 0)
@@ -160,30 +126,12 @@ object LocalVisionAiEngine {
             .firstOrNull { it.length >= 4 }
             ?.take(52)
 
-        val remoteVlmExtraction = if (
-            remoteConfig != null &&
-            remoteConfig.provider != RemoteAiProvider.NONE &&
-            remoteConfig.modelName.isNotBlank() &&
-            remoteConfig.baseUrl.isNotBlank()
-        ) {
+        val vlmExtraction = if (remoteConfig?.isConfigured == true) {
             RemoteVisionAiClient.analyzeImage(
                 config = remoteConfig,
                 bitmap = bitmap,
                 ocrText = ocrText,
                 userNote = userNote
-            )
-        } else {
-            null
-        }
-
-        val vlmExtraction = remoteVlmExtraction ?: if (runLocalVlm && context != null) {
-            analyzeImageWithLocalVlm(
-                context = context,
-                bitmap = bitmap,
-                ocrText = ocrText,
-                userNote = userNote,
-                preferredModelId = preferredModelId,
-                fallbackToAnyInstalledVlm = false
             )
         } else {
             null

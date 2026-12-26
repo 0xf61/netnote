@@ -118,7 +118,6 @@ fun NetNotApp(viewModel: NetNotViewModel) {
     val voiceState by viewModel.voiceRecordingState.collectAsStateWithLifecycle()
     val playbackState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
-    val localAiModels by viewModel.localAiModels.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -276,9 +275,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                         onOpenScreenshotAnnotator = viewModel::openScreenshotAnnotator,
                         onToggleAudioPlayback = viewModel.voiceManager::togglePlayback,
                         onDelete = { viewModel.deleteItem(editing) },
-                        hasLocalVlm = uiState.settings.remoteAiConfig.isConfigured || localAiModels.any {
-                            it.spec.supportsVision && it.status == com.example.ai.ModelDownloadStatus.DOWNLOADED
-                        },
+                        hasLocalVlm = uiState.settings.remoteAiConfig.isConfigured,
                         onOpenAiSettings = {
                             viewModel.closeEditor()
                             viewModel.selectDestination(MainDestination.VAULT)
@@ -583,7 +580,6 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                             recoveryPhrase = uiState.recoveryPhrase,
                                             vaultFingerprint = uiState.vaultFingerprint,
                                             settings = uiState.settings,
-                                            localAiModels = localAiModels,
                                             isCalibratingKey = uiState.isCalibratingEssentialKey,
                                             onImportPhrase = viewModel::importRecoveryPhrase,
                                             onThemeModeChange = viewModel::setThemeMode,
@@ -592,11 +588,6 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                             onEssentialLongPressChange = viewModel::setEssentialLongPressAction,
                                             onStartCalibrateKey = viewModel::startCalibratingEssentialKey,
                                             onCancelCalibrateKey = viewModel::cancelCalibratingEssentialKey,
-                                            onDownloadAiModel = viewModel::downloadLocalAiModel,
-                                            onImportCustomVlm = viewModel::importCustomVlmModel,
-                                            onCancelAiDownload = viewModel::cancelLocalAiDownload,
-                                            onDeleteAiModel = viewModel::deleteLocalAiModel,
-                                            onSelectAiModel = viewModel::selectLocalAiModel,
                                             onSaveRemoteAiConfig = viewModel::saveRemoteAiConfig,
                                             onTestRemoteAiConnection = viewModel::testRemoteAiConnection,
                                             onWidgetPrivacyMaskChange = viewModel::setWidgetPrivacyMask,

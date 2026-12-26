@@ -15,7 +15,6 @@ import com.example.ai.LocalAiAnalysis
 import com.example.ai.LocalAiEngine
 import com.example.ai.LocalAiModelManager
 import com.example.ai.LocalAiModelRuntime
-import com.example.ai.LocalVlmRuntime
 import com.example.ai.RemoteVisionAiClient
 import com.example.ai.StructuredAiPipeline
 import com.example.audio.AudioPlaybackState
@@ -331,6 +330,9 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
     private fun initializeVault() {
         viewModelScope.launch(Dispatchers.Default) {
             val settings = preferences.getCurrentSettings()
+            if (settings.activeLocalAiModelId != LocalAiModelManager.BUILTIN_MODEL_ID) {
+                preferences.setActiveLocalAiModelId(LocalAiModelManager.BUILTIN_MODEL_ID)
+            }
             val sealed = settings.sealedRecoveryPhrase
             if (sealed != null) {
                 val unsealed = crypto.unsealPhraseFromDeviceStorage(sealed)
@@ -785,17 +787,11 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
     fun reanalyzeItemWithLocalVlm(item: VaultItem) {
         val context = getApplication<Application>()
         val remoteConfig = settingsFlow.value.remoteAiConfig
-        if (!remoteConfig.isConfigured && !LocalAiModelManager.hasAnyDownloadedVisionModel(context)) {
-            showMessage("Önce Ayarlar → Yerel AI veya Harici Vision AI yapılandırın")
+        if (!remoteConfig.isConfigured) {
+            showMessage("Daha derin görsel analiz için Ayarlar → Harici Vision AI (Ollama / OpenRouter) bağlayın")
             return
         }
-        showMessage(
-            if (remoteConfig.isConfigured) {
-                "Harici Vision AI görseli analiz ediyor..."
-            } else {
-                "Yerel VLM görseli analiz ediyor..."
-            }
-        )
+        showMessage("Harici Vision AI görseli analiz ediyor...")
         viewModelScope.launch(Dispatchers.Default) {
             val latest = activeItemsFlow.value.firstOrNull { it.id == item.id } ?: item
             val outcome = StructuredAiPipeline.processSavedItemInBackground(
@@ -812,16 +808,10 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             if (updated != null && _editingItem.value?.id == updated.id) {
                 _editingItem.value = updated
             }
-            when {
-                outcome?.usedLocalVlm == true -> {
-                    showMessage(outcome.userNotice ?: "Görsel AI analizi tamamlandı")
-                }
-                !LocalVlmRuntime.hasSufficientMemoryForVlm(context) -> {
-                    showMessage("Cihaz belleği yerel VLM için yetersiz; çevrimdışı OCR özeti korundu")
-                }
-                else -> {
-                    showMessage("Vision AI çalıştırılamadı; çevrimdışı OCR analizi korundu")
-                }
+            if (outcome?.usedLocalVlm == true) {
+                showMessage(outcome.userNotice ?: "Harici Vision AI analizi tamamlandı")
+            } else {
+                showMessage("Harici Vision AI çalıştırılamadı; çevrimdışı OCR analizi korundu")
             }
         }
     }
@@ -1124,66 +1114,14 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // --- Offline Local AI Model Manager ---
-
-    fun downloadLocalAiModel(modelId: String) {
-        localAiModelManager.startDownload(modelId) { ok, msg ->
-            if (ok) {
-                viewModelScope.launch { preferences.setActiveLocalAiModelId(modelId) }
-            }
-            showMessage(msg)
-        }
-    }
-
-    fun cancelLocalAiDownload(modelId: String) {
-        localAiModelManager.cancelDownload(modelId)
-        showMessage("Model indirme iptal edildi")
-    }
-
-    fun importCustomVlmModel(uri: Uri) {
-        showMessage("Yerel VLM (.task) dosyası kopyalanıyor...")
-        localAiModelManager.importCustomVlmFromUri(uri) { ok, msg ->
-            if (ok) {
-                LocalVlmRuntime.release()
-                viewModelScope.launch {
-                    preferences.setActiveLocalAiModelId(LocalAiModelManager.CUSTOM_VLM_ID)
-                }
-            }
-            showMessage(msg)
-        }
-    }
-
-    fun deleteLocalAiModel(modelId: String) {
-        LocalVlmRuntime.release()
-        localAiModelManager.deleteModel(modelId)
-        if (settingsFlow.value.activeLocalAiModelId == modelId) {
-            viewModelScope.launch { preferences.setActiveLocalAiModelId(LocalAiModelManager.BUILTIN_MODEL_ID) }
-        }
-        showMessage("Yerel AI modeli cihazdan silindi")
-    }
-
-    fun selectLocalAiModel(modelId: String) {
-        if (!localAiModelManager.isModelDownloaded(modelId)) {
-            showMessage("Önce modeli cihazınıza indirin")
-            return
-        }
-        if (settingsFlow.value.activeLocalAiModelId != modelId) {
-            LocalVlmRuntime.release()
-        }
-        viewModelScope.launch {
-            preferences.setActiveLocalAiModelId(modelId)
-            val name = LocalAiModelManager.catalog.firstOrNull { it.id == modelId }?.name ?: modelId
-            showMessage("Aktif yerel AI modeli: $name")
-        }
-    }
+    // --- Built-in Local AI & Remote Vision AI ---
 
     fun activeAiModelDisplayName(): String {
         val remote = settingsFlow.value.remoteAiConfig
         if (remote.isConfigured) {
             return "${remote.provider.labelTr}: ${remote.modelName.trim()}"
         }
-        val id = settingsFlow.value.activeLocalAiModelId
-        return LocalAiModelManager.catalog.firstOrNull { it.id == id }?.name ?: "NetNot Yerleşik NLP"
+        return LocalAiModelManager.builtinSpec.name
     }
 
     // --- Remote Vision AI (Ollama / OpenRouter / OpenAI-Compatible) ---
@@ -1473,7 +1411,6 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         super.onCleared()
-        LocalVlmRuntime.release()
         voiceManager.destroy()
         if (!com.example.sync.LanServerForegroundService.isRunning) {
             syncManager.stop()

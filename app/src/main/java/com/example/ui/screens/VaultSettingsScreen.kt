@@ -33,10 +33,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
@@ -52,7 +50,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -82,8 +79,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.example.ai.LocalAiModelRuntime
-import com.example.ai.ModelDownloadStatus
 import com.example.assist.DigitalAssistantHelper
 import com.example.capture.NetNotAccessibilityService
 import com.example.capture.SourceAppResolver
@@ -106,7 +101,6 @@ fun VaultSettingsScreen(
     recoveryPhrase: String,
     vaultFingerprint: String,
     settings: NetNotSettings,
-    localAiModels: List<LocalAiModelRuntime>,
     isCalibratingKey: Boolean,
     onImportPhrase: (phrase: String, reEncryptLocal: Boolean) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
@@ -115,11 +109,6 @@ fun VaultSettingsScreen(
     onEssentialLongPressChange: (EssentialKeyAction) -> Unit,
     onStartCalibrateKey: () -> Unit,
     onCancelCalibrateKey: () -> Unit,
-    onDownloadAiModel: (String) -> Unit,
-    onImportCustomVlm: (Uri) -> Unit,
-    onCancelAiDownload: (String) -> Unit,
-    onDeleteAiModel: (String) -> Unit,
-    onSelectAiModel: (String) -> Unit,
     onSaveRemoteAiConfig: (RemoteAiConfig) -> Unit = {},
     onTestRemoteAiConnection: (RemoteAiConfig, (Result<String>) -> Unit) -> Unit = { _, cb ->
         cb(Result.failure(IllegalStateException("Bağlantı testi yapılandırılmadı")))
@@ -186,12 +175,6 @@ fun VaultSettingsScreen(
         if (uri != null) onImportEncryptedBackup(uri)
     }
 
-    val importCustomVlmLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) onImportCustomVlm(uri)
-    }
-
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -254,9 +237,9 @@ fun VaultSettingsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Offline Local AI Models
+        // 1. Lightweight Built-in Offline Local AI Status
         item {
-            NothingCard {
+            NothingCard(modifier = Modifier.testTag("local_ai_status_card")) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -264,200 +247,61 @@ fun VaultSettingsScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                        Text("Yerel AI & Görsel VLM", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-                    }
-                    Text(
-                        text = "ÇEVRİMDIŞI",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FiraCodeFontFamily),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Görselleri derinlemesine yorumlamak için cihaz içi MediaPipe VLM (.task) modeli indirin veya cihazdan içe aktarın.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                localAiModels.forEachIndexed { idx, runtime ->
-                    if (idx > 0) {
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                            modifier = Modifier.padding(vertical = 8.dp)
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Temel Yerel AI (OCR + Kural Motoru)",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    val isSelected = settings.activeLocalAiModelId == runtime.spec.id
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = PhosphorGreen.copy(alpha = 0.14f)
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = runtime.spec.name,
-                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    if (runtime.spec.supportsVision) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                        ) {
-                                            Text(
-                                                text = "VLM",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = FiraCodeFontFamily,
-                                                    fontWeight = FontWeight.Bold
-                                                ),
-                                                color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                val sizeText = when {
-                                    runtime.spec.isBuiltIn -> "Dahili"
-                                    runtime.spec.isCustomImport && runtime.status == ModelDownloadStatus.DOWNLOADED ->
-                                        "${runtime.downloadedMb.toInt()} MB"
-                                    runtime.spec.isCustomImport -> "Cihazdan (.task)"
-                                    else -> "${runtime.spec.expectedSizeMb} MB"
-                                }
-                                Text(
-                                    text = "$sizeText · ${runtime.spec.quantization}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = runtime.spec.subtitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            when (runtime.status) {
-                                ModelDownloadStatus.DOWNLOADED -> {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Surface(
-                                            onClick = { onSelectAiModel(runtime.spec.id) },
-                                            modifier = Modifier.testTag("select_ai_${runtime.spec.id}"),
-                                            shape = CircleShape,
-                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .minimumInteractiveComponentSize()
-                                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                if (isSelected) {
-                                                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp))
-                                                }
-                                                Text(
-                                                    text = if (isSelected) "Aktif" else "Seç",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                                                )
-                                            }
-                                        }
-                                        if (!runtime.spec.isBuiltIn) {
-                                            IconButton(onClick = { onDeleteAiModel(runtime.spec.id) }) {
-                                                Icon(Icons.Filled.DeleteOutline, contentDescription = "Sil", tint = DangerCrimson, modifier = Modifier.size(18.dp))
-                                            }
-                                        }
-                                    }
-                                }
-
-                                ModelDownloadStatus.DOWNLOADING -> {
-                                    IconButton(onClick = { onCancelAiDownload(runtime.spec.id) }) {
-                                        Icon(Icons.Filled.Close, contentDescription = "İptal", tint = DangerCrimson, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-
-                                ModelDownloadStatus.NOT_DOWNLOADED, ModelDownloadStatus.ERROR -> {
-                                    Surface(
-                                        onClick = {
-                                            if (runtime.spec.isCustomImport) {
-                                                importCustomVlmLauncher.launch(arrayOf("*/*"))
-                                            } else {
-                                                onDownloadAiModel(runtime.spec.id)
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("download_ai_${runtime.spec.id}"),
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.background
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (runtime.spec.isCustomImport) Icons.Filled.Upload else Icons.Filled.Download,
-                                                contentDescription = if (runtime.spec.isCustomImport) "İçe Aktar" else "İndir",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                            Text(
-                                                text = if (runtime.spec.isCustomImport) "İçe Aktar" else "İndir",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (runtime.status == ModelDownloadStatus.DOWNLOADING) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                LinearProgressIndicator(
-                                    progress = { runtime.progress },
-                                    modifier = Modifier.fillMaxWidth().height(3.dp),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                val mbLabel = if (runtime.totalMb > 0f) {
-                                    "${runtime.downloadedMb.toInt()} / ${runtime.totalMb.toInt()} MB"
-                                } else {
-                                    "${runtime.downloadedMb.toInt()} MB indiriliyor..."
-                                }
-                                Text(
-                                    text = mbLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FiraCodeFontFamily),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else if (runtime.status == ModelDownloadStatus.ERROR && !runtime.errorMessage.isNullOrBlank()) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = null,
+                                tint = PhosphorGreen,
+                                modifier = Modifier.size(12.dp)
+                            )
                             Text(
-                                text = runtime.errorMessage,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = DangerCrimson
+                                text = "AKTİF",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FiraCodeFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = PhosphorGreen
                             )
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Aktif · Hafif & Çevrimdışı",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = PhosphorGreen
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "NetNot Yerel AI v2 (ML Kit OCR + Görsel Etiketleme + TR/EN StructuredAiPipeline) cihazınızda ek indirme gerektirmeden çalışır. Ağır yerel model indirmeleri kaldırıldı.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -496,7 +340,7 @@ fun VaultSettingsScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Görselleri ve 'Notlarına Sor' sohbetini yerel Ollama sunucunuzda veya OpenRouter / OpenAI uyumlu API ile analiz edin. Hata olursa otomatik olarak çevrimdışı VLM / ML Kit'e düşer.",
+                    text = "Görselleri ve 'Notlarına Sor' sohbetini yerel Ollama sunucunuzda veya OpenRouter / OpenAI uyumlu API ile analiz edin. Hata olursa otomatik olarak çevrimdışı ML Kit OCR + kural motoruna düşer.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

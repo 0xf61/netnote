@@ -429,7 +429,7 @@ fun EssentialNoteDetailScreen(
                             if (imageFile != null) {
                                 if (hasLocalVlm) {
                                     DropdownMenuItem(
-                                        text = { Text("Yerel VLM ile Yeniden Analiz Et") },
+                                        text = { Text("Vision AI ile Yeniden Analiz Et") },
                                         leadingIcon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp)) },
                                         onClick = { showOverflowMenu = false; onReanalyzeWithVlm() }
                                     )
@@ -752,7 +752,7 @@ fun EssentialNoteDetailScreen(
                     }
                 }
 
-                // 5b. Subtle Local VLM Hint on image notes when no local VLM is installed yet
+                // 5b. Subtle Remote Vision AI Hint on image notes when no remote Vision AI is configured
                 if (bitmap != null && !hasLocalVlm) {
                     Surface(
                         onClick = onOpenAiSettings,
@@ -778,7 +778,7 @@ fun EssentialNoteDetailScreen(
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = "Daha derin görsel analiz için Ayarlar → Yerel AI'dan VLM indir",
+                                text = "Daha derin görsel analiz için Ayarlar → Harici Vision AI (Ollama / OpenRouter) bağlayın",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
