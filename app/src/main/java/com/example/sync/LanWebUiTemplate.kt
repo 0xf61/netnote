@@ -1031,7 +1031,8 @@ object LanWebUiTemplate {
               <span class="paste-hint" id="pasteMeta">Pasted · Compressed as JPEG</span>
               <div class="paste-btn-row">
                 <button class="btn-ghost" type="button" onclick="cancelPastedScreenshot()">Cancel</button>
-                <button class="btn-send-shot" type="button" id="pasteSendBtn" onclick="sendPastedScreenshot()">Send</button>
+                <button class="btn-ghost hidden" type="button" id="pasteNewBtn" onclick="sendPastedScreenshot(true)">New note</button>
+                <button class="btn-send-shot" type="button" id="pasteSendBtn" onclick="sendPastedScreenshot(false)">Send</button>
               </div>
             </div>
           </div>
@@ -3314,7 +3315,12 @@ function openPastedImage(file) {
   document.getElementById("pasteCaptionInput").value = "";
   const kb = Math.max(1, Math.round((file.size || 0) / 1024));
   document.getElementById("pasteMeta").textContent = "Ready (" + kb + " KB) · Compressed as JPEG";
-  document.getElementById("pasteSendBtn").disabled = false;
+  const sendBtn = document.getElementById("pasteSendBtn");
+  const newBtn = document.getElementById("pasteNewBtn");
+  const hasCurrent = !!editingItemId;
+  sendBtn.disabled = false;
+  sendBtn.textContent = hasCurrent ? "Add to note" : "Send";
+  if (newBtn) newBtn.classList.toggle("hidden", !hasCurrent);
   document.getElementById("pasteComposer").classList.remove("hidden");
   document.getElementById("vaultArea").classList.add("mobile-editing");
   document.getElementById("pasteCaptionInput").focus();
@@ -3367,12 +3373,14 @@ function compressImageToJpegBlob(file, maxDim, quality) {
   });
 }
 
-async function sendPastedScreenshot() {
+async function sendPastedScreenshot(forceNew) {
   if (!pendingPasteFile) return;
   const sendBtn = document.getElementById("pasteSendBtn");
+  const newBtn = document.getElementById("pasteNewBtn");
   const metaEl = document.getElementById("pasteMeta");
   const caption = (document.getElementById("pasteCaptionInput").value || "").trim();
   sendBtn.disabled = true;
+  if (newBtn) newBtn.disabled = true;
   metaEl.textContent = "Compressing...";
   setSyncVisual(false, "Uploading...");
 
@@ -3397,14 +3405,41 @@ async function sendPastedScreenshot() {
     attachmentObjectUrlCache.set(fileName, URL.createObjectURL(jpegBlob));
 
     const now = Date.now();
+    const imgMd = caption ? (caption + "\n\n![image](" + fileName + ")") : ("![image](" + fileName + ")");
+    const existing = (!forceNew && editingItemId)
+      ? decodedItems.find(x => x.id === editingItemId)
+      : null;
+
+    if (existing) {
+      const currentBody = (document.getElementById("newContent").value || "").trimEnd();
+      const nextBody = currentBody ? (currentBody + "\n\n" + imgMd) : imgMd;
+      const updated = Object.assign({}, existing, {
+        title: (document.getElementById("newTitle").value || existing.title || "").trim() || existing.title,
+        content: nextBody,
+        imageFileName: existing.imageFileName || fileName,
+        tags: editorTags.slice(),
+        type: editorType,
+        isPinned: editorPinned,
+        updatedAt: now
+      });
+      const pushResult = await pushBlob(updated, true);
+      const idx = decodedItems.findIndex(x => x.id === existing.id);
+      if (idx >= 0) decodedItems[idx] = updated;
+      cancelPastedScreenshot();
+      renderSidebar();
+      loadItemIntoEditor(updated, true);
+      setSyncVisual(!(pushResult && pushResult.queued), (pushResult && pushResult.queued) ? "Offline (cached)" : "Added");
+      if (newBtn) newBtn.disabled = false;
+      return;
+    }
+
     const id = (window.crypto && crypto.randomUUID)
       ? crypto.randomUUID()
       : ("web-" + now + "-" + Math.floor(Math.random() * 9999));
-    const content = caption ? (caption + "\n\n![image](" + fileName + ")") : ("![image](" + fileName + ")");
     const item = {
       id, spaceId: "personal", keyVersion: 1, type: "NOTE",
       title: caption || "Screenshot",
-      content,
+      content: imgMd,
       tags: activeTag ? [activeTag] : [],
       isPinned: false,
       isCompleted: false,
@@ -3432,8 +3467,10 @@ async function sendPastedScreenshot() {
     } else {
       setSyncVisual(true, "Sent");
     }
+    if (newBtn) newBtn.disabled = false;
   } catch (err) {
     sendBtn.disabled = false;
+    if (newBtn) newBtn.disabled = false;
     metaEl.textContent = "Error: " + (err && err.message ? err.message : "Could not send");
     setSyncVisual(false, "Send failed");
   }
