@@ -849,7 +849,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             val ids = items.map { it.id }.toSet()
             var removedCalendarCount = 0
             items.forEach { item ->
-                if (LocalCalendarSyncManager.deleteItemFromLocalCalendar(getApplication(), item.id)) {
+                if (com.example.calendar.LocalCalendarSyncManager.deleteItemFromLocalCalendar(getApplication(), item.id)) {
                     removedCalendarCount++
                 }
                 com.example.location.LocationReminderManager.cancelProximityReminder(getApplication(), item.id)

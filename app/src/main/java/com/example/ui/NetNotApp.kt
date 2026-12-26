@@ -518,7 +518,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                                     com.example.ai.ExtractedActionItem(
                                                         title = title,
                                                         dueDateMillis = dueMs,
-                                                        priority = com.example.model.TaskPriority.MEDIUM
+                                                        priority = com.example.model.TaskPriority.NORMAL
                                                     )
                                                 )
                                             },
