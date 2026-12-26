@@ -611,10 +611,13 @@ class P2pLanSyncManager(
                 while (isActive && !sslServer.isClosed) {
                     val client = try {
                         sslServer.accept()
-                    } catch (_: Exception) {
-                        break
+                    } catch (e: Exception) {
+                        if (!isActive || sslServer.isClosed) break
+                        continue
                     }
-                    launch(Dispatchers.IO) { handleClientSocket(client, deviceAlias) }
+                    serverScope.launch(Dispatchers.IO) {
+                        handleClientSocket(client, deviceAlias)
+                    }
                 }
             } catch (e: Exception) {
                 LanServerForegroundService.stop(context)
@@ -627,6 +630,7 @@ class P2pLanSyncManager(
     }
 
     private suspend fun handleClientSocket(socket: Socket, deviceAlias: String) {
+        LanServerForegroundService.touchActivity()
         try {
             socket.soTimeout = 15000
             if (socket is SSLSocket) {
