@@ -41,6 +41,8 @@ import java.net.Socket
 import java.net.URL
 import java.net.URLDecoder
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -281,6 +283,9 @@ class P2pLanSyncManager(
 
     private val serverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val ocrInFlightIds = ConcurrentHashMap.newKeySet<String>()
+    private val vaultChangeSeq = AtomicLong(1L)
+    private val activeSseCount = AtomicInteger(0)
+    private var changeObserverJob: Job? = null
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
     private var registrationListener: NsdManager.RegistrationListener? = null
@@ -403,6 +408,8 @@ class P2pLanSyncManager(
         } catch (_: Exception) {
         } finally {
             serverSocket = null
+            changeObserverJob?.cancel()
+            changeObserverJob = null
         }
         _state.value = _state.value.copy(
             serverRunning = false,
@@ -582,6 +589,14 @@ class P2pLanSyncManager(
         } catch (_: Exception) {
         }
         serverSocket = null
+        changeObserverJob?.cancel()
+        changeObserverJob = serverScope.launch {
+            runCatching {
+                repository.activeItemsFlow.collect {
+                    vaultChangeSeq.incrementAndGet()
+                }
+            }
+        }
 
         serverJob = serverScope.launch {
             val localIp = resolveLocalIpv4()
@@ -677,6 +692,7 @@ class P2pLanSyncManager(
 
             val contentLength = headers["content-length"]?.toIntOrNull() ?: 0
             val requestToken = headers[LAN_TOKEN_HEADER.lowercase()]
+                ?: if (path == "/api/v1/events") parseQueryParam(query, "token") else null
             val allowedOrigin = resolveAllowedSameOrigin(headers["origin"], headers["host"])
 
             val output = socket.getOutputStream()
@@ -686,7 +702,9 @@ class P2pLanSyncManager(
                 return
             }
 
-            val requiresAuth = path == "/api/v1/blobs" || path.startsWith("/api/v1/attachments/")
+            val requiresAuth = path == "/api/v1/blobs" ||
+                path == "/api/v1/events" ||
+                path.startsWith("/api/v1/attachments/")
             if (requiresAuth && !isAuthorized(requestToken)) {
                 writeHttpResponse(
                     output,
@@ -794,6 +812,10 @@ class P2pLanSyncManager(
                         put("fingerprint", repository.crypto.getVaultFingerprint())
                     }.toString()
                     writeHttpResponse(output, "200 OK", "application/json; charset=utf-8", resp, allowedOrigin)
+                }
+
+                method == "GET" && path == "/api/v1/events" -> {
+                    handleSseEventsStream(socket, output, allowedOrigin)
                 }
 
                 method == "GET" && path == "/api/v1/blobs" -> {
@@ -940,33 +962,45 @@ class P2pLanSyncManager(
                 }
 
                 method == "GET" && path == "/manifest.webmanifest" -> {
-                    writeHttpResponse(
-                        output,
-                        "200 OK",
-                        "application/manifest+json; charset=utf-8",
-                        buildWebManifestJson(),
-                        allowedOrigin
-                    )
+                    if (!_state.value.webUiEnabled) {
+                        writeHttpResponse(output, "403 Forbidden", "text/plain; charset=utf-8", "Web UI disabled", allowedOrigin)
+                    } else {
+                        writeHttpResponse(
+                            output,
+                            "200 OK",
+                            "application/manifest+json; charset=utf-8",
+                            buildWebManifestJson(),
+                            allowedOrigin
+                        )
+                    }
                 }
 
                 method == "GET" && path == "/icon.svg" -> {
-                    writeHttpResponse(
-                        output,
-                        "200 OK",
-                        "image/svg+xml; charset=utf-8",
-                        buildIconSvg(),
-                        allowedOrigin
-                    )
+                    if (!_state.value.webUiEnabled) {
+                        writeHttpResponse(output, "403 Forbidden", "text/plain; charset=utf-8", "Web UI disabled", allowedOrigin)
+                    } else {
+                        writeHttpResponse(
+                            output,
+                            "200 OK",
+                            "image/svg+xml; charset=utf-8",
+                            buildIconSvg(),
+                            allowedOrigin
+                        )
+                    }
                 }
 
                 method == "GET" && path == "/sw.js" -> {
-                    writeHttpResponse(
-                        output,
-                        "200 OK",
-                        "application/javascript; charset=utf-8",
-                        buildServiceWorkerJs(),
-                        allowedOrigin
-                    )
+                    if (!_state.value.webUiEnabled) {
+                        writeHttpResponse(output, "403 Forbidden", "text/plain; charset=utf-8", "Web UI disabled", allowedOrigin)
+                    } else {
+                        writeHttpResponse(
+                            output,
+                            "200 OK",
+                            "application/javascript; charset=utf-8",
+                            buildServiceWorkerJs(),
+                            allowedOrigin
+                        )
+                    }
                 }
 
                 method == "GET" && path == "/favicon.ico" -> {
@@ -1115,6 +1149,51 @@ class P2pLanSyncManager(
           );
         });
     """.trimIndent()
+
+    private fun handleSseEventsStream(socket: Socket, output: java.io.OutputStream, allowedOrigin: String?) {
+        if (activeSseCount.incrementAndGet() > 4) {
+            activeSseCount.decrementAndGet()
+            writeHttpResponse(output, "429 Too Many Requests", "application/json; charset=utf-8", """{"error":"too_many_streams"}""", allowedOrigin)
+            return
+        }
+        try {
+            socket.soTimeout = 0
+            val sb = StringBuilder()
+            sb.append("HTTP/1.1 200 OK\r\n")
+            sb.append("Content-Type: text/event-stream; charset=utf-8\r\n")
+            sb.append("Cache-Control: no-cache, no-transform\r\n")
+            sb.append("Connection: keep-alive\r\n")
+            sb.append("X-Accel-Buffering: no\r\n")
+            if (!allowedOrigin.isNullOrBlank()) {
+                sb.append("Access-Control-Allow-Origin: ").append(allowedOrigin).append("\r\n")
+                sb.append("Vary: Origin\r\n")
+            }
+            sb.append("\r\n")
+            output.write(sb.toString().toByteArray(Charsets.UTF_8))
+            var lastSent = vaultChangeSeq.get()
+            output.write("data: {\"v\":$lastSent}\n\n".toByteArray(Charsets.UTF_8))
+            output.flush()
+            var lastPingMs = System.currentTimeMillis()
+            while (_state.value.serverRunning && !socket.isClosed) {
+                Thread.sleep(250)
+                val curr = vaultChangeSeq.get()
+                val now = System.currentTimeMillis()
+                if (curr != lastSent) {
+                    lastSent = curr
+                    output.write("data: {\"v\":$curr}\n\n".toByteArray(Charsets.UTF_8))
+                    output.flush()
+                    lastPingMs = now
+                } else if (now - lastPingMs >= 15_000L) {
+                    output.write(": ping\n\n".toByteArray(Charsets.UTF_8))
+                    output.flush()
+                    lastPingMs = now
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            activeSseCount.decrementAndGet()
+        }
+    }
 
     private fun scheduleBackgroundOcrForRemote(
         targetIds: Set<String> = emptySet(),

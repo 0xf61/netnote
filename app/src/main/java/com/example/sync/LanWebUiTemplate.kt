@@ -666,8 +666,151 @@ object LanWebUiTemplate {
     border-radius: 14px;
     border: 1px solid var(--border);
     background: var(--sidebar);
+    display: block;
+    cursor: zoom-in;
+  }
+  .attachment-card {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
     align-self: flex-start;
   }
+  .attachment-actions {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    gap: 6px;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .attachment-card:hover .attachment-actions,
+  .attachment-card:focus-within .attachment-actions {
+    opacity: 1;
+  }
+  .att-btn {
+    background: rgba(10, 10, 11, 0.82);
+    backdrop-filter: blur(8px);
+    color: var(--ink);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 8px;
+    padding: 5px 9px;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .att-btn:hover { background: rgba(255, 102, 17, 0.9); border-color: transparent; color: #fff; }
+
+  /* Fullscreen Image Lightbox */
+  .lightbox-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.88);
+    backdrop-filter: blur(10px);
+    z-index: 200;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    gap: 14px;
+  }
+  .lightbox-img {
+    max-width: 94vw;
+    max-height: 82vh;
+    object-fit: contain;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+  }
+  .lightbox-bar {
+    display: flex;
+    gap: 8px;
+  }
+
+  /* Cmd+K Quick Palette */
+  .cmd-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.62);
+    backdrop-filter: blur(6px);
+    z-index: 180;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 12vh;
+  }
+  .cmd-modal {
+    width: 100%;
+    max-width: 520px;
+    margin: 0 16px;
+    background: var(--sidebar);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  }
+  .cmd-input {
+    width: 100%;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 14.5px;
+    padding: 14px 16px;
+    outline: none;
+  }
+  .cmd-list {
+    max-height: 320px;
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .cmd-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 13px;
+    text-align: left;
+    padding: 9px 11px;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .cmd-item:hover, .cmd-item.selected { background: var(--active); }
+  .cmd-meta { font-size: 11px; color: var(--dim); flex-shrink: 0; }
+
+  /* Slash Command Menu */
+  .slash-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px 8px;
+    background: var(--sidebar);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin-bottom: 6px;
+  }
+  .slash-btn {
+    border: none;
+    background: var(--surface);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  .slash-btn:hover { background: var(--accent); color: #fff; }
 
   .mobile-only { display: none; }
 
@@ -834,6 +977,7 @@ object LanWebUiTemplate {
     <div class="topbar-tags" id="sidebarTags"></div>
 
     <div class="topbar-right">
+      <button class="type-pill" style="font-size:11px;padding:3px 9px;" title="Quick Switcher (Cmd+K)" onclick="openCmdPalette()">⌘K</button>
       <span class="topbar-alias">$safeAlias</span>
       <button class="icon-btn" title="Refresh" onclick="refreshBlobs(false)">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
@@ -897,7 +1041,16 @@ object LanWebUiTemplate {
           <input type="text" class="tag-add-input" id="tagAddInput" placeholder="+ Tag" onkeydown="onTagInputKey(event)">
         </div>
         <div class="attachments-strip hidden" id="editorAttachments"></div>
-        <textarea class="body-input" id="newContent" placeholder="Start writing... (Markdown # headings, **bold**, - lists)" oninput="onContentInput()"></textarea>
+        <div class="slash-bar hidden" id="slashBar">
+          <button type="button" class="slash-btn" onclick="applySlashBlock('# ')">H1</button>
+          <button type="button" class="slash-btn" onclick="applySlashBlock('## ')">H2</button>
+          <button type="button" class="slash-btn" onclick="applySlashBlock('### ')">H3</button>
+          <button type="button" class="slash-btn" onclick="applySlashBlock('- [ ] ')">Todo</button>
+          <button type="button" class="slash-btn" onclick="applySlashBlock('- ')">Bullet</button>
+          <button type="button" class="slash-btn" onclick="applySlashBlock('> ')">Quote</button>
+          <button type="button" class="slash-btn" onclick="applySlashBlock('`code`')">Code</button>
+        </div>
+        <textarea class="body-input" id="newContent" placeholder="Start writing... (/ for blocks, Ctrl+B/I, Cmd+K to jump)" oninput="onContentInput()" onkeydown="onEditorKeyDown(event)"></textarea>
         <div class="md-preview hidden" id="mdPreview"></div>
       </div>
     </div>
@@ -914,6 +1067,22 @@ object LanWebUiTemplate {
   <div class="drop-overlay-card">
     <div class="drop-overlay-title">Drop screenshot</div>
     <div class="drop-overlay-sub">Preview opens so you can add a note and send it to your phone</div>
+  </div>
+</div>
+
+<div class="cmd-overlay hidden" id="cmdOverlay" onclick="if(event.target===this)closeCmdPalette()">
+  <div class="cmd-modal">
+    <input type="text" class="cmd-input" id="cmdInput" placeholder="Search notes, OCR text, tags or actions..." oninput="renderCmdPalette()" onkeydown="onCmdKeyDown(event)">
+    <div class="cmd-list" id="cmdList"></div>
+  </div>
+</div>
+
+<div class="lightbox-overlay hidden" id="lightboxOverlay" onclick="if(event.target===this)closeLightbox()">
+  <img class="lightbox-img" id="lightboxImg" alt="Preview">
+  <div class="lightbox-bar">
+    <button type="button" class="att-btn" id="lightboxCopyBtn" onclick="copyCurrentLightboxImage()">Copy image</button>
+    <button type="button" class="att-btn" onclick="downloadCurrentLightboxImage()">Download</button>
+    <button type="button" class="att-btn" onclick="closeLightbox()">Close (Esc)</button>
   </div>
 </div>
 
@@ -950,7 +1119,13 @@ let attachmentRenderSeq = 0;
 let pairPollTimer = null;
 let pairExpireTimer = null;
 let liveSyncTimer = null;
+let sseSource = null;
+let sseConnected = false;
 let isRefreshingBlobs = false;
+let currentLightboxUrl = "";
+let currentLightboxName = "";
+let cmdSelectedIdx = 0;
+let cmdResults = [];
 let currentPairSessionId = "";
 let currentPairSecretHex = "";
 let lastSyncServerTime = 0;
@@ -1401,15 +1576,47 @@ async function tryRestoreUnlockedSession() {
 }
 
 function startLiveSyncPolling() {
+  startSseStream();
   if (liveSyncTimer) return;
   liveSyncTimer = setInterval(() => {
+    if (sseConnected) return;
     if (document.visibilityState !== "visible") return;
     if (!isVaultUnlocked() || isFlushingOutbox || isRefreshingBlobs || autoSaveTimer) return;
     refreshBlobs(true);
-  }, 4000);
+  }, 5000);
+}
+
+function startSseStream() {
+  stopSseStream();
+  if (typeof EventSource === "undefined" || !lanAuthToken) return;
+  try {
+    sseSource = new EventSource("/api/v1/events?token=" + encodeURIComponent(lanAuthToken));
+    sseSource.onopen = () => {
+      sseConnected = true;
+      setSyncVisual(true, "Live");
+    };
+    sseSource.onmessage = () => {
+      if (!isVaultUnlocked() || isFlushingOutbox || autoSaveTimer) return;
+      refreshBlobs(true);
+    };
+    sseSource.onerror = () => {
+      sseConnected = false;
+    };
+  } catch (_) {
+    sseConnected = false;
+  }
+}
+
+function stopSseStream() {
+  sseConnected = false;
+  if (sseSource) {
+    try { sseSource.close(); } catch (_) {}
+    sseSource = null;
+  }
 }
 
 function stopLiveSyncPolling() {
+  stopSseStream();
   if (liveSyncTimer) {
     clearInterval(liveSyncTimer);
     liveSyncTimer = null;
@@ -2331,7 +2538,7 @@ function renderNotes() {
       return false;
     }
     if (q) {
-      const hay = ((it.title || "") + " " + (it.content || "") + " " + (it.tags || []).join(" ")).toLowerCase();
+      const hay = ((it.title || "") + " " + (it.content || "") + " " + (it.ocrText || "") + " " + (it.tags || []).join(" ")).toLowerCase();
       return hay.includes(q);
     }
     return true;
@@ -2575,10 +2782,160 @@ function setEditorMode(mode) {
 }
 
 function onContentInput() {
-  const val = document.getElementById("newContent").value;
+  const ta = document.getElementById("newContent");
+  const val = ta.value;
   renderOutline(val);
+  updateSlashMenuVisibility(ta);
   scheduleAutoSave();
 }
+
+function updateSlashMenuVisibility(ta) {
+  const bar = document.getElementById("slashBar");
+  if (!bar) return;
+  const pos = ta.selectionStart || 0;
+  const lineStart = ta.value.lastIndexOf("\n", pos - 1) + 1;
+  const currentLine = ta.value.slice(lineStart, pos);
+  bar.classList.toggle("hidden", currentLine !== "/");
+}
+
+function applySlashBlock(prefix) {
+  const ta = document.getElementById("newContent");
+  const pos = ta.selectionStart || 0;
+  const lineStart = ta.value.lastIndexOf("\n", pos - 1) + 1;
+  const before = ta.value.slice(0, lineStart);
+  const after = ta.value.slice(pos);
+  const hasSlash = ta.value.slice(lineStart, pos) === "/";
+  const nextBefore = hasSlash ? before : ta.value.slice(0, pos);
+  ta.value = nextBefore + prefix + after;
+  const caret = nextBefore.length + prefix.length;
+  ta.focus();
+  ta.setSelectionRange(caret, caret);
+  document.getElementById("slashBar").classList.add("hidden");
+  onContentInput();
+}
+
+function onEditorKeyDown(ev) {
+  const ta = ev.target;
+  const mod = ev.metaKey || ev.ctrlKey;
+  if (mod && (ev.key === "b" || ev.key === "B" || ev.key === "i" || ev.key === "I")) {
+    ev.preventDefault();
+    const wrap = (ev.key === "b" || ev.key === "B") ? "**" : "*";
+    const s = ta.selectionStart || 0;
+    const e = ta.selectionEnd || 0;
+    const sel = ta.value.slice(s, e) || "text";
+    ta.value = ta.value.slice(0, s) + wrap + sel + wrap + ta.value.slice(e);
+    ta.setSelectionRange(s + wrap.length, s + wrap.length + sel.length);
+    onContentInput();
+    return;
+  }
+  if (ev.key === "Escape") {
+    document.getElementById("slashBar").classList.add("hidden");
+    return;
+  }
+  if (ev.key === "Enter" && !ev.shiftKey) {
+    const pos = ta.selectionStart || 0;
+    const lineStart = ta.value.lastIndexOf("\n", pos - 1) + 1;
+    const line = ta.value.slice(lineStart, pos);
+    const m = line.match(/^(\s*)(-\s+\[[ xX]\]\s+|[-*]\s+|>\s+)/);
+    if (m) {
+      ev.preventDefault();
+      if (line.trim() === m[2].trim()) {
+        ta.value = ta.value.slice(0, lineStart) + ta.value.slice(pos);
+        ta.setSelectionRange(lineStart, lineStart);
+      } else {
+        const nextPrefix = "\n" + m[1] + (m[2].includes("[") ? "- [ ] " : m[2]);
+        ta.value = ta.value.slice(0, pos) + nextPrefix + ta.value.slice(ta.selectionEnd || pos);
+        const caret = pos + nextPrefix.length;
+        ta.setSelectionRange(caret, caret);
+      }
+      onContentInput();
+    }
+  }
+}
+
+/* ===== Cmd+K Quick Switcher ===== */
+function openCmdPalette() {
+  if (!isVaultUnlocked()) return;
+  const ov = document.getElementById("cmdOverlay");
+  const inp = document.getElementById("cmdInput");
+  ov.classList.remove("hidden");
+  inp.value = "";
+  cmdSelectedIdx = 0;
+  renderCmdPalette();
+  inp.focus();
+}
+
+function closeCmdPalette() {
+  const ov = document.getElementById("cmdOverlay");
+  if (ov) ov.classList.add("hidden");
+}
+
+function renderCmdPalette() {
+  const q = (document.getElementById("cmdInput").value || "").trim().toLowerCase();
+  const listEl = document.getElementById("cmdList");
+  listEl.innerHTML = "";
+  const actions = [
+    { label: "New Note", meta: "Action", run: () => { createNewNote(); } },
+    { label: "New Task", meta: "Action", run: () => { setFilter("TASK", null); createNewNote(); } },
+    { label: "Toggle Edit / Preview", meta: "Action", run: () => { setEditorMode(editorMode === "edit" ? "preview" : "edit"); } },
+    { label: "Sync Now", meta: "Action", run: () => { refreshBlobs(false); } }
+  ];
+  const matchedActions = actions.filter(a => !q || a.label.toLowerCase().includes(q));
+  const matchedNotes = decodedItems.filter(it => {
+    if (!q) return true;
+    const hay = ((it.title || "") + " " + (it.content || "") + " " + (it.ocrText || "") + " " + (it.tags || []).join(" ")).toLowerCase();
+    return hay.includes(q);
+  }).slice(0, 12).map(it => ({
+    label: it.title || "Untitled",
+    meta: (it.type === "TASK" ? "Task" : "Note"),
+    run: () => { loadItemIntoEditor(it, true); }
+  }));
+  cmdResults = matchedNotes.concat(matchedActions);
+  if (cmdSelectedIdx >= cmdResults.length) cmdSelectedIdx = 0;
+  cmdResults.forEach((r, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cmd-item" + (idx === cmdSelectedIdx ? " selected" : "");
+    btn.onclick = () => { closeCmdPalette(); r.run(); };
+    const left = document.createElement("span");
+    left.textContent = r.label;
+    const right = document.createElement("span");
+    right.className = "cmd-meta";
+    right.textContent = r.meta;
+    btn.appendChild(left);
+    btn.appendChild(right);
+    listEl.appendChild(btn);
+  });
+}
+
+function onCmdKeyDown(ev) {
+  if (ev.key === "Escape") { ev.preventDefault(); closeCmdPalette(); return; }
+  if (ev.key === "ArrowDown") {
+    ev.preventDefault();
+    if (cmdResults.length > 0) cmdSelectedIdx = (cmdSelectedIdx + 1) % cmdResults.length;
+    renderCmdPalette();
+  } else if (ev.key === "ArrowUp") {
+    ev.preventDefault();
+    if (cmdResults.length > 0) cmdSelectedIdx = (cmdSelectedIdx - 1 + cmdResults.length) % cmdResults.length;
+    renderCmdPalette();
+  } else if (ev.key === "Enter") {
+    ev.preventDefault();
+    const pick = cmdResults[cmdSelectedIdx];
+    if (pick) { closeCmdPalette(); pick.run(); }
+  }
+}
+
+document.addEventListener("keydown", ev => {
+  if ((ev.metaKey || ev.ctrlKey) && (ev.key === "k" || ev.key === "K")) {
+    ev.preventDefault();
+    const ov = document.getElementById("cmdOverlay");
+    if (ov && !ov.classList.contains("hidden")) closeCmdPalette();
+    else openCmdPalette();
+  } else if (ev.key === "Escape") {
+    closeLightbox();
+    closeCmdPalette();
+  }
+});
 
 function loadItemIntoEditor(item, openMobile) {
   if (autoSaveTimer) clearTimeout(autoSaveTimer);
@@ -2775,6 +3132,72 @@ async function fetchAttachmentObjectUrl(fileName) {
   return objUrl;
 }
 
+async function copyImageUrlToClipboard(objUrl, btnEl) {
+  const orig = btnEl ? btnEl.textContent : "";
+  try {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = objUrl;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    canvas.getContext("2d").drawImage(img, 0, 0);
+    const pngBlob = await new Promise((resolve, reject) => {
+      canvas.toBlob(b => b ? resolve(b) : reject(new Error("PNG failed")), "image/png");
+    });
+    if (navigator.clipboard && window.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+      if (btnEl) {
+        btnEl.textContent = "Copied!";
+        setTimeout(() => { btnEl.textContent = orig; }, 1400);
+      }
+      setSyncVisual(true, "Image copied");
+    } else {
+      throw new Error("Clipboard unsupported");
+    }
+  } catch (_) {
+    if (btnEl) {
+      btnEl.textContent = "Failed";
+      setTimeout(() => { btnEl.textContent = orig; }, 1400);
+    }
+  }
+}
+
+function downloadImageUrl(objUrl, fileName) {
+  const a = document.createElement("a");
+  a.href = objUrl;
+  a.download = fileName || "netnote-image.jpg";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function openLightbox(objUrl, fileName) {
+  currentLightboxUrl = objUrl;
+  currentLightboxName = fileName || "netnote-image.jpg";
+  document.getElementById("lightboxImg").src = objUrl;
+  document.getElementById("lightboxOverlay").classList.remove("hidden");
+}
+
+function closeLightbox() {
+  const ov = document.getElementById("lightboxOverlay");
+  if (ov) ov.classList.add("hidden");
+}
+
+function copyCurrentLightboxImage() {
+  if (!currentLightboxUrl) return;
+  copyImageUrlToClipboard(currentLightboxUrl, document.getElementById("lightboxCopyBtn"));
+}
+
+function downloadCurrentLightboxImage() {
+  if (!currentLightboxUrl) return;
+  downloadImageUrl(currentLightboxUrl, currentLightboxName);
+}
+
 async function renderEditorAttachments(item) {
   const container = document.getElementById("editorAttachments");
   if (!container) return;
@@ -2791,11 +3214,30 @@ async function renderEditorAttachments(item) {
       const objUrl = await fetchAttachmentObjectUrl(fileName);
       if (seq !== attachmentRenderSeq) return;
       if (!objUrl) continue;
+      const card = document.createElement("div");
+      card.className = "attachment-card";
       const img = document.createElement("img");
       img.className = "note-attachment-img";
       img.src = objUrl;
       img.alt = fileName;
-      container.appendChild(img);
+      img.onclick = () => openLightbox(objUrl, fileName);
+      const actions = document.createElement("div");
+      actions.className = "attachment-actions";
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "att-btn";
+      copyBtn.textContent = "Copy";
+      copyBtn.onclick = ev => { ev.stopPropagation(); copyImageUrlToClipboard(objUrl, copyBtn); };
+      const dlBtn = document.createElement("button");
+      dlBtn.type = "button";
+      dlBtn.className = "att-btn";
+      dlBtn.textContent = "Save";
+      dlBtn.onclick = ev => { ev.stopPropagation(); downloadImageUrl(objUrl, fileName); };
+      actions.appendChild(copyBtn);
+      actions.appendChild(dlBtn);
+      card.appendChild(img);
+      card.appendChild(actions);
+      container.appendChild(card);
     } catch (_) {}
   }
   if (seq === attachmentRenderSeq && container.children.length === 0) {
