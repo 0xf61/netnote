@@ -80,6 +80,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private const val PERMISSION_ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+
+private fun hasLocalNetworkAccess(context: android.content.Context): Boolean {
+    return Build.VERSION.SDK_INT < 37 ||
+        ContextCompat.checkSelfPermission(context, PERMISSION_ACCESS_LOCAL_NETWORK) ==
+        PackageManager.PERMISSION_GRANTED
+}
+
 @Composable
 fun SyncNetworkScreen(
     syncState: P2pSyncState,
@@ -109,8 +117,27 @@ fun SyncNetworkScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
+    var hasLocalNetworkPermission by remember {
+        mutableStateOf(hasLocalNetworkAccess(context))
+    }
+    val localNetworkPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasLocalNetworkPermission = granted || hasLocalNetworkAccess(context)
+        if (hasLocalNetworkPermission) {
+            onEnsureServerActive()
+        } else {
+            onCopyMessage("Local Network permission is required for LAN Web UI & Sync on Android 17+")
+        }
+    }
+
     LaunchedEffect(Unit) {
-        onEnsureServerActive()
+        hasLocalNetworkPermission = hasLocalNetworkAccess(context)
+        if (!hasLocalNetworkPermission && Build.VERSION.SDK_INT >= 37) {
+            localNetworkPermLauncher.launch(PERMISSION_ACCESS_LOCAL_NETWORK)
+        } else {
+            onEnsureServerActive()
+        }
     }
 
     val scheme = if (syncState.isTlsEnabled) "https" else "http"
@@ -249,6 +276,53 @@ fun SyncNetworkScreen(
             }
         }
 
+        // Android 17+ Local Network Permission Warning Card
+        if (Build.VERSION.SDK_INT >= 37 && !hasLocalNetworkPermission) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = NetNotOrange.copy(alpha = 0.14f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f).padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Local network access required",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = NetNotOrange
+                            )
+                            Text(
+                                text = "Android 17 blocks LAN Web UI & sync until Nearby Devices permission is granted.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Surface(
+                            onClick = { localNetworkPermLauncher.launch(PERMISSION_ACCESS_LOCAL_NETWORK) },
+                            shape = CircleShape,
+                            color = NetNotOrange
+                        ) {
+                            Text(
+                                text = "Allow",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.Black,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // 2. Clean Switches Card (Auto Discovery + Web UI)
         item {
             Surface(
@@ -284,7 +358,12 @@ fun SyncNetworkScreen(
                         }
                         Switch(
                             checked = settings.p2pSyncEnabled,
-                            onCheckedChange = onToggleP2p,
+                            onCheckedChange = { enabled ->
+                                if (enabled && Build.VERSION.SDK_INT >= 37 && !hasLocalNetworkAccess(context)) {
+                                    localNetworkPermLauncher.launch(PERMISSION_ACCESS_LOCAL_NETWORK)
+                                }
+                                onToggleP2p(enabled)
+                            },
                             modifier = Modifier.testTag("switch_p2p_sync")
                         )
                     }
@@ -316,6 +395,9 @@ fun SyncNetworkScreen(
                         Switch(
                             checked = settings.lanWebUiEnabled,
                             onCheckedChange = { enabled ->
+                                if (enabled && Build.VERSION.SDK_INT >= 37 && !hasLocalNetworkAccess(context)) {
+                                    localNetworkPermLauncher.launch(PERMISSION_ACCESS_LOCAL_NETWORK)
+                                }
                                 if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                     val hasNotif = ContextCompat.checkSelfPermission(
                                         context,
