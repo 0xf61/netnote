@@ -17,6 +17,10 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
+    <!-- Location-Based Task Reminders (Requested at runtime only when user attaches a place) -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
     <!-- On-Demand System Screen Capture & Persistent LAN HTTPS Web UI Foreground Services -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
@@ -113,6 +117,15 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/netnot_widget_info" />
+        </receiver>
+
+        <!-- Local Location-Based Task Reminder Proximity Receiver -->
+        <receiver
+            android:name=".location.LocationReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.location.ACTION_LOCATION_REMINDER" />
+            </intent-filter>
         </receiver>
 
         <!-- Quick Settings Tile for 1-Tap Instant Floating Capture Over Any App -->

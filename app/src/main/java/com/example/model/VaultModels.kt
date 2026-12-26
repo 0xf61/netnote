@@ -126,6 +126,10 @@ data class VaultItem(
     val repeatRule: String? = null,
     val sourceAppName: String? = null,
     val sourceAppPackage: String? = null,
+    val locationName: String? = null,
+    val locationLat: Double? = null,
+    val locationLng: Double? = null,
+    val locationRadiusMeters: Float = 150f,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val isDeleted: Boolean = false
@@ -200,6 +204,10 @@ data class VaultItem(
         if (repeatRule != null) obj.put("repeatRule", repeatRule) else obj.put("repeatRule", JSONObject.NULL)
         if (sourceAppName != null) obj.put("sourceAppName", sourceAppName) else obj.put("sourceAppName", JSONObject.NULL)
         if (sourceAppPackage != null) obj.put("sourceAppPackage", sourceAppPackage) else obj.put("sourceAppPackage", JSONObject.NULL)
+        if (locationName != null) obj.put("locationName", locationName) else obj.put("locationName", JSONObject.NULL)
+        if (locationLat != null && locationLat.isFinite()) obj.put("locationLat", locationLat) else obj.put("locationLat", JSONObject.NULL)
+        if (locationLng != null && locationLng.isFinite()) obj.put("locationLng", locationLng) else obj.put("locationLng", JSONObject.NULL)
+        obj.put("locationRadiusMeters", (locationRadiusMeters.takeIf { it.isFinite() && it > 0f } ?: 150f).toDouble())
         obj.put("createdAt", createdAt)
         obj.put("updatedAt", updatedAt)
         obj.put("isDeleted", isDeleted)
@@ -259,6 +267,11 @@ data class VaultItem(
                     repeatRule = if (obj.isNull("repeatRule")) null else obj.optString("repeatRule").takeIf { it.isNotBlank() },
                     sourceAppName = if (obj.isNull("sourceAppName")) null else obj.optString("sourceAppName").takeIf { it.isNotBlank() },
                     sourceAppPackage = if (obj.isNull("sourceAppPackage")) null else obj.optString("sourceAppPackage").takeIf { it.isNotBlank() },
+                    locationName = if (obj.isNull("locationName")) null else obj.optString("locationName").takeIf { it.isNotBlank() },
+                    locationLat = if (obj.isNull("locationLat")) null else obj.optDouble("locationLat").takeIf { it.isFinite() },
+                    locationLng = if (obj.isNull("locationLng")) null else obj.optDouble("locationLng").takeIf { it.isFinite() },
+                    locationRadiusMeters = obj.optDouble("locationRadiusMeters", 150.0)
+                        .takeIf { it.isFinite() && it > 0.0 }?.toFloat() ?: 150f,
                     createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                     updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
                     isDeleted = obj.optBoolean("isDeleted", false)

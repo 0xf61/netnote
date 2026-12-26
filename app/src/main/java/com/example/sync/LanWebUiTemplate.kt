@@ -19,6 +19,9 @@ object LanWebUiTemplate {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#FF6611">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <title>NetNot</title>
 <style>
   :root {
@@ -829,6 +832,13 @@ let pairPollTimer = null;
 let pairExpireTimer = null;
 let currentPairSessionId = "";
 let currentPairSecretHex = "";
+let lastSyncServerTime = 0;
+let pwaDbPromise = null;
+let isFlushingOutbox = false;
+const PWA_DB_NAME = "netnot_pwa_v1";
+const PWA_DB_VERSION = 1;
+const PWA_BLOBS_STORE = "blobs";
+const PWA_OUTBOX_STORE = "outbox";
 const attachmentObjectUrlCache = new Map();
 const SAFE_ATTACHMENT_RE = /^[a-zA-Z0-9._-]+$/;
 
@@ -1812,12 +1822,189 @@ async function unlockVault() {
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
+  registerServiceWorker();
   setupPasteAndDropHandlers();
   const autoUnlocked = await tryAutoUnlockFromHash();
   if (!autoUnlocked) {
     startWebPairSession();
   }
 });
+
+window.addEventListener("online", () => {
+  if (isVaultUnlocked()) {
+    flushOutboxAndRefresh();
+  }
+});
+
+function registerServiceWorker() {
+  if ("serviceWorker" in navigator) {
+    try {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    } catch (_) {}
+  }
+}
+
+/* ===== Offline-First IndexedDB Cache & Outbox (netnot_pwa_v1) ===== */
+function openPwaDb() {
+  if (pwaDbPromise) return pwaDbPromise;
+  if (typeof indexedDB === "undefined") {
+    pwaDbPromise = Promise.resolve(null);
+    return pwaDbPromise;
+  }
+  pwaDbPromise = new Promise(resolve => {
+    try {
+      const req = indexedDB.open(PWA_DB_NAME, PWA_DB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(PWA_BLOBS_STORE)) {
+          db.createObjectStore(PWA_BLOBS_STORE, { keyPath: "id" });
+        }
+        if (!db.objectStoreNames.contains(PWA_OUTBOX_STORE)) {
+          db.createObjectStore(PWA_OUTBOX_STORE, { keyPath: "id" });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (_) {
+      resolve(null);
+    }
+  });
+  return pwaDbPromise;
+}
+
+async function idbGetAll(storeName) {
+  const db = await openPwaDb();
+  if (!db) return [];
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction(storeName, "readonly");
+      const req = tx.objectStore(storeName).getAll();
+      req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+      req.onerror = () => resolve([]);
+    } catch (_) {
+      resolve([]);
+    }
+  });
+}
+
+async function idbPutMany(storeName, records) {
+  if (!records || records.length === 0) return;
+  const db = await openPwaDb();
+  if (!db) return;
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction(storeName, "readwrite");
+      const store = tx.objectStore(storeName);
+      for (const rec of records) {
+        if (rec && rec.id) store.put(rec);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch (_) {
+      resolve();
+    }
+  });
+}
+
+async function idbDeleteIfNotNewer(storeName, entries) {
+  if (!entries || entries.length === 0) return;
+  const db = await openPwaDb();
+  if (!db) return;
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction(storeName, "readwrite");
+      const store = tx.objectStore(storeName);
+      for (const entry of entries) {
+        const getReq = store.get(entry.id);
+        getReq.onsuccess = () => {
+          const cur = getReq.result;
+          if (!cur || (cur.updatedAt || 0) <= (entry.updatedAt || 0)) {
+            store.delete(entry.id);
+          }
+        };
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch (_) {
+      resolve();
+    }
+  });
+}
+
+async function flushOutbox() {
+  if (isFlushingOutbox) return 0;
+  const pending = await idbGetAll(PWA_OUTBOX_STORE);
+  if (pending.length === 0) return 0;
+  isFlushingOutbox = true;
+  try {
+    if (!lanAuthToken && EXPECTED_FP && EXPECTED_FP !== "LOCKED") {
+      lanAuthToken = await deriveLanAuthToken(EXPECTED_FP);
+    }
+    const blobs = pending.map(entry => entry.blob).filter(Boolean);
+    if (blobs.length === 0) {
+      await idbDeleteIfNotNewer(PWA_OUTBOX_STORE, pending);
+      return 0;
+    }
+    const res = await fetch("/api/v1/blobs", {
+      method: "POST",
+      headers: getAuthHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ blobs })
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    await idbDeleteIfNotNewer(PWA_OUTBOX_STORE, pending);
+    return blobs.length;
+  } catch (_) {
+    return -1;
+  } finally {
+    isFlushingOutbox = false;
+  }
+}
+
+async function flushOutboxAndRefresh() {
+  await flushOutbox();
+  await refreshBlobs();
+}
+
+async function decryptBlobsToItems(blobs) {
+  const items = [];
+  for (const blob of (blobs || [])) {
+    if (!blob || blob.isDeleted) continue;
+    if (blob.spaceId && blob.spaceId !== "personal") continue;
+    const item = await decryptJson(blob.encryptedPayload);
+    if (!item || item.isDeleted) continue;
+    items.push(item);
+  }
+  items.sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0));
+  return items;
+}
+
+function mergeBlobsByUpdatedAt(baseList, overlayList) {
+  const map = new Map();
+  for (const b of (baseList || [])) {
+    if (b && b.id) map.set(b.id, b);
+  }
+  for (const b of (overlayList || [])) {
+    if (!b || !b.id) continue;
+    const prev = map.get(b.id);
+    if (!prev || (b.updatedAt || 0) >= (prev.updatedAt || 0)) {
+      map.set(b.id, b);
+    }
+  }
+  return Array.from(map.values());
+}
+
+async function loadFromIndexedDbOffline() {
+  const cachedBlobs = await idbGetAll(PWA_BLOBS_STORE);
+  const outboxEntries = await idbGetAll(PWA_OUTBOX_STORE);
+  const outboxBlobs = outboxEntries.map(e => e.blob).filter(Boolean);
+  const merged = mergeBlobsByUpdatedAt(cachedBlobs, outboxBlobs);
+  decodedItems = await decryptBlobsToItems(merged);
+  renderSidebar();
+  renderNotes();
+  setSyncVisual(false, "Offline (cached)");
+}
 
 window.addEventListener("beforeunload", () => {
   stopWebPairPolling();
@@ -1840,23 +2027,37 @@ async function refreshBlobs() {
     if (!lanAuthToken && EXPECTED_FP && EXPECTED_FP !== "LOCKED") {
       lanAuthToken = await deriveLanAuthToken(EXPECTED_FP);
     }
-    const res = await fetch("/api/v1/blobs", { headers: getAuthHeaders() });
+    await flushOutbox();
+    const cachedBefore = lastSyncServerTime > 0 ? await idbGetAll(PWA_BLOBS_STORE) : [];
+    const useDelta = lastSyncServerTime > 0 && cachedBefore.length > 0;
+    const url = useDelta
+      ? ("/api/v1/blobs?since=" + encodeURIComponent(String(lastSyncServerTime)))
+      : "/api/v1/blobs";
+    const res = await fetch(url, { headers: getAuthHeaders() });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const json = await res.json();
-    decodedItems = [];
-    for (const blob of (json.blobs || [])) {
-      if (blob.isDeleted) continue;
-      if (blob.spaceId && blob.spaceId !== "personal") continue;
-      const item = await decryptJson(blob.encryptedPayload);
-      if (!item || item.isDeleted) continue;
-      decodedItems.push(item);
+    const incomingBlobs = Array.isArray(json.blobs) ? json.blobs : [];
+    if (incomingBlobs.length > 0) {
+      await idbPutMany(PWA_BLOBS_STORE, incomingBlobs);
     }
-    decodedItems.sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0));
+    const serverTime = Number(json.serverTime || 0);
+    if (serverTime > 0) {
+      lastSyncServerTime = serverTime;
+    }
+    const outboxEntries = await idbGetAll(PWA_OUTBOX_STORE);
+    const outboxBlobs = outboxEntries.map(e => e.blob).filter(Boolean);
+    const baseBlobs = useDelta ? mergeBlobsByUpdatedAt(cachedBefore, incomingBlobs) : incomingBlobs;
+    const effectiveBlobs = mergeBlobsByUpdatedAt(baseBlobs, outboxBlobs);
+    decodedItems = await decryptBlobsToItems(effectiveBlobs);
     renderSidebar();
     renderNotes();
-    setSyncVisual(true, "Synced");
+    if (outboxBlobs.length > 0) {
+      setSyncVisual(false, "Offline (cached)");
+    } else {
+      setSyncVisual(true, "Synced");
+    }
   } catch (_) {
-    setSyncVisual(false, "Waiting for connection");
+    await loadFromIndexedDbOffline();
   }
 }
 
@@ -2105,13 +2306,17 @@ async function saveEncryptedItem() {
       createdAt: existing ? (existing.createdAt || now) : now,
       updatedAt: now, isDeleted: false
     });
-    await pushBlob(item, false);
+    const pushResult = await pushBlob(item, false);
     const idx = decodedItems.findIndex(x => x.id === id);
     if (idx >= 0) decodedItems[idx] = item; else decodedItems.unshift(item);
     decodedItems.sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0));
     renderSidebar();
     renderNotes();
-    setSyncVisual(true, "Saved");
+    if (pushResult && pushResult.queued) {
+      setSyncVisual(false, "Offline (cached)");
+    } else {
+      setSyncVisual(true, "Saved");
+    }
   } catch (_) {
     setSyncVisual(false, "Waiting for connection");
   }
@@ -2124,7 +2329,7 @@ async function deleteEditingItem() {
   existing.isDeleted = true;
   existing.updatedAt = Date.now();
   try {
-    await pushBlob(existing, true);
+    const pushResult = await pushBlob(existing, true);
     decodedItems = decodedItems.filter(x => x.id !== existing.id);
     editingItemId = null;
     if (decodedItems.length > 0) {
@@ -2134,7 +2339,11 @@ async function deleteEditingItem() {
     }
     renderSidebar();
     renderNotes();
-    setSyncVisual(true, "Deleted");
+    if (pushResult && pushResult.queued) {
+      setSyncVisual(false, "Offline (cached)");
+    } else {
+      setSyncVisual(true, "Deleted");
+    }
   } catch (_) {
     setSyncVisual(false, "Waiting for connection");
   }
@@ -2145,19 +2354,25 @@ async function pushBlob(item, isDeleted) {
     lanAuthToken = await deriveLanAuthToken(EXPECTED_FP);
   }
   const encryptedPayload = await encryptJson(item);
-  const body = {
-    blobs: [{
-      id: item.id, spaceId: "personal", keyVersion: 1,
-      itemType: item.type, encryptedPayload, contentHash: "",
-      updatedAt: item.updatedAt, isDeleted
-    }]
+  const blob = {
+    id: item.id, spaceId: "personal", keyVersion: 1,
+    itemType: item.type, encryptedPayload, contentHash: "",
+    updatedAt: item.updatedAt, isDeleted: !!isDeleted
   };
-  const res = await fetch("/api/v1/blobs", {
-    method: "POST",
-    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(body)
-  });
-  if (!res.ok) throw new Error("HTTP " + res.status);
+  await idbPutMany(PWA_BLOBS_STORE, [blob]);
+  try {
+    const res = await fetch("/api/v1/blobs", {
+      method: "POST",
+      headers: getAuthHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ blobs: [blob] })
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    await idbDeleteIfNotNewer(PWA_OUTBOX_STORE, [{ id: blob.id, updatedAt: blob.updatedAt }]);
+    return { queued: false };
+  } catch (_) {
+    await idbPutMany(PWA_OUTBOX_STORE, [{ id: blob.id, blob, updatedAt: blob.updatedAt }]);
+    return { queued: true };
+  }
 }
 
 /* ===== Authenticated Attachment Rendering ===== */
@@ -2401,13 +2616,17 @@ async function sendPastedScreenshot() {
       isDeleted: false
     };
 
-    await pushBlob(item, false);
+    const pushResult = await pushBlob(item, false);
     decodedItems.unshift(item);
     decodedItems.sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0));
     cancelPastedScreenshot();
     renderSidebar();
     loadItemIntoEditor(item, true);
-    setSyncVisual(true, "Sent");
+    if (pushResult && pushResult.queued) {
+      setSyncVisual(false, "Offline (cached)");
+    } else {
+      setSyncVisual(true, "Sent");
+    }
   } catch (err) {
     sendBtn.disabled = false;
     metaEl.textContent = "Error: " + (err && err.message ? err.message : "Could not send");

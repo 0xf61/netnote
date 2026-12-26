@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -42,8 +45,10 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
@@ -100,6 +105,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ai.StructuredAiPipeline
 import com.example.audio.AudioPlaybackState
+import com.example.location.LocationReminderManager
 import com.example.model.VaultItem
 import com.example.ui.startOfDayMillis
 import com.example.ui.theme.DangerCrimson
@@ -119,6 +125,9 @@ private val RepeatOptions = listOf(
     "Monthly",
     "Yearly"
 )
+
+private val LocationRadiusOptions = listOf(100f, 150f, 300f, 500f)
+private val QuickPlaceSuggestions = listOf("Market", "Home", "Office")
 
 /**
  * Shared square Essential Space checkbox with guaranteed 48.dp touch target.
@@ -1166,8 +1175,10 @@ fun EssentialTaskDetailScreen(
     onConvertToNote: () -> Unit = {},
     onUpdateTaskSchedule: (dueMillis: Long?, repeatRule: String?) -> Unit,
     onExportCalendar: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onSave: (VaultItem) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val trLocale = remember { Locale.ENGLISH }
     val fullDateFmt = remember { SimpleDateFormat("dd MMMM yyyy", trLocale) }
     val timeFmt = remember { SimpleDateFormat("HH:mm", trLocale) }
@@ -1176,7 +1187,38 @@ fun EssentialTaskDetailScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showRepeatSheet by remember { mutableStateOf(false) }
+    var showLocationSheet by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
+
+    var locationDraftName by remember { mutableStateOf("") }
+    var locationDraftLat by remember { mutableStateOf<Double?>(null) }
+    var locationDraftLng by remember { mutableStateOf<Double?>(null) }
+    var locationDraftRadius by remember { mutableStateOf(LocationReminderManager.DEFAULT_RADIUS_METERS) }
+    var locationStatusHint by remember { mutableStateOf<String?>(null) }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            val coords = LocationReminderManager.getLastKnownLocation(context)
+            if (coords != null) {
+                locationDraftLat = coords.first
+                locationDraftLng = coords.second
+                locationStatusHint = String.format(
+                    Locale.US,
+                    "Current location set (%.4f, %.4f)",
+                    coords.first,
+                    coords.second
+                )
+            } else {
+                locationStatusHint = "No recent GPS fix yet. You can still save the place name."
+            }
+        } else {
+            locationStatusHint = "Location permission denied. You can still save the place name."
+        }
+    }
 
     BackHandler { onBack() }
 
@@ -1195,6 +1237,8 @@ fun EssentialTaskDetailScreen(
         "Her Yıl" -> "Yearly"
         else -> raw
     }
+    val locationText = item.locationName?.takeIf { it.isNotBlank() }
+        ?: if (item.locationLat != null && item.locationLng != null) "Pinned place" else "Add place"
 
     if (showDatePicker) {
         val datePickerState = rememberDatePickerState(
@@ -1333,6 +1377,274 @@ fun EssentialTaskDetailScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+
+    if (showLocationSheet) {
+        val hasSavedOrDraftLocation = !item.locationName.isNullOrBlank() ||
+            item.locationLat != null ||
+            locationDraftName.isNotBlank() ||
+            locationDraftLat != null
+        val canSaveLocation = locationDraftName.isNotBlank() ||
+            (locationDraftLat != null && locationDraftLng != null)
+
+        ModalBottomSheet(
+            onDismissRequest = { showLocationSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = "LOCATION REMINDER",
+                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.6.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = locationDraftName,
+                    onValueChange = { locationDraftName = it },
+                    label = { Text("Place name") },
+                    placeholder = { Text("Market, Home, Office") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("location_name_input")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    QuickPlaceSuggestions.forEach { suggestion ->
+                        val selected = locationDraftName.trim().equals(suggestion, ignoreCase = true)
+                        Surface(
+                            onClick = { locationDraftName = suggestion },
+                            shape = CircleShape,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            } else {
+                                MaterialTheme.colorScheme.background
+                            },
+                            border = BorderStroke(
+                                0.75.dp,
+                                if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                }
+                            )
+                        ) {
+                            Text(
+                                text = suggestion,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    onClick = {
+                        if (LocationReminderManager.hasLocationPermission(context)) {
+                            val coords = LocationReminderManager.getLastKnownLocation(context)
+                            if (coords != null) {
+                                locationDraftLat = coords.first
+                                locationDraftLng = coords.second
+                                locationStatusHint = String.format(
+                                    Locale.US,
+                                    "Current location set (%.4f, %.4f)",
+                                    coords.first,
+                                    coords.second
+                                )
+                            } else {
+                                locationStatusHint = "No recent GPS fix yet. You can still save the place name."
+                            }
+                        } else {
+                            locationPermissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("location_use_current_btn"),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.background,
+                    border = BorderStroke(
+                        0.75.dp,
+                        if (locationDraftLat != null && locationDraftLng != null) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        }
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MyLocation,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Use current location",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            val subtitle = locationStatusHint ?: if (locationDraftLat != null && locationDraftLng != null) {
+                                String.format(Locale.US, "%.4f, %.4f", locationDraftLat, locationDraftLng)
+                            } else {
+                                "Triggers a local alert when you arrive"
+                            }
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (locationDraftLat != null && locationDraftLng != null) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = "Location pinned",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "RADIUS",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LocationRadiusOptions.forEach { radiusMeters ->
+                            val selected = kotlin.math.abs(locationDraftRadius - radiusMeters) < 1f
+                            Surface(
+                                onClick = { locationDraftRadius = radiusMeters },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("location_radius_${radiusMeters.toInt()}"),
+                                shape = CircleShape,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.background
+                                },
+                                border = if (selected) null else BorderStroke(
+                                    0.75.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                )
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${radiusMeters.toInt()}m",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (hasSavedOrDraftLocation) {
+                        TextButton(
+                            onClick = {
+                                LocationReminderManager.cancelProximityReminder(context, item.id)
+                                val cleared = item.copy(
+                                    locationName = null,
+                                    locationLat = null,
+                                    locationLng = null,
+                                    locationRadiusMeters = LocationReminderManager.DEFAULT_RADIUS_METERS,
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                                onSave(cleared)
+                                showLocationSheet = false
+                            },
+                            modifier = Modifier.testTag("location_clear_btn")
+                        ) {
+                            Text("Clear", color = DangerCrimson)
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { showLocationSheet = false }) {
+                            Text("Cancel")
+                        }
+                        Button(
+                            onClick = {
+                                val resolvedName = locationDraftName.trim().takeIf { it.isNotBlank() }
+                                    ?: if (locationDraftLat != null && locationDraftLng != null) "Pinned place" else null
+                                val updated = item.copy(
+                                    locationName = resolvedName,
+                                    locationLat = if (resolvedName != null) locationDraftLat else null,
+                                    locationLng = if (resolvedName != null) locationDraftLng else null,
+                                    locationRadiusMeters = locationDraftRadius,
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                                if (updated.locationLat != null && updated.locationLng != null) {
+                                    LocationReminderManager.registerProximityReminder(context, updated)
+                                } else {
+                                    LocationReminderManager.cancelProximityReminder(context, item.id)
+                                }
+                                onSave(updated)
+                                showLocationSheet = false
+                            },
+                            enabled = canSaveLocation,
+                            modifier = Modifier.testTag("location_save_btn")
+                        ) {
+                            Text("Save")
+                        }
+                    }
+                }
             }
         }
     }
@@ -1605,6 +1917,27 @@ fun EssentialTaskDetailScreen(
                             valueColor = MaterialTheme.colorScheme.onSurface,
                             testTag = "task_detail_repeat_row",
                             onClick = { showRepeatSheet = true }
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+                        TaskDetailMetaRow(
+                            icon = Icons.Filled.LocationOn,
+                            label = "Location",
+                            value = locationText,
+                            valueColor = if (!item.locationName.isNullOrBlank() || item.locationLat != null) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            testTag = "task_detail_location_row",
+                            onClick = {
+                                locationDraftName = item.locationName.orEmpty()
+                                locationDraftLat = item.locationLat
+                                locationDraftLng = item.locationLng
+                                locationDraftRadius = item.locationRadiusMeters.takeIf { it.isFinite() && it > 0f }
+                                    ?: LocationReminderManager.DEFAULT_RADIUS_METERS
+                                locationStatusHint = null
+                                showLocationSheet = true
+                            }
                         )
                     }
                 }

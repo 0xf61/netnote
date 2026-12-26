@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -72,7 +73,13 @@ data class SpaceMemberEntity(
  * Encrypted at-rest Room entity for notes, tasks, voice transcripts, and timeblocks.
  * Plaintext titles, bodies, tags, and timeboxes NEVER sit in SQLite columns.
  */
-@Entity(tableName = "encrypted_vault_items")
+@Entity(
+    tableName = "encrypted_vault_items",
+    indices = [
+        Index(value = ["updatedAt"]),
+        Index(value = ["spaceId", "updatedAt"])
+    ]
+)
 data class EncryptedItemEntity(
     @PrimaryKey val id: String,
     val spaceId: String = PERSONAL_SPACE_ID,
@@ -97,6 +104,12 @@ interface VaultDao {
 
     @Query("SELECT * FROM encrypted_vault_items ORDER BY updatedAt DESC")
     suspend fun getAllEncryptedItemsForSync(): List<EncryptedItemEntity>
+
+    @Query("SELECT * FROM encrypted_vault_items WHERE updatedAt > :since ORDER BY updatedAt ASC")
+    suspend fun getItemsUpdatedSince(since: Long): List<EncryptedItemEntity>
+
+    @Query("SELECT * FROM encrypted_vault_items WHERE id IN (:ids)")
+    suspend fun getByIds(ids: List<String>): List<EncryptedItemEntity>
 
     @Query("SELECT * FROM encrypted_vault_items WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): EncryptedItemEntity?
@@ -177,7 +190,7 @@ interface SpaceHierarchyDao {
         SpaceEntity::class,
         SpaceMemberEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class NetNotDatabase : RoomDatabase() {
@@ -243,13 +256,24 @@ abstract class NetNotDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_encrypted_vault_items_updatedAt` ON `encrypted_vault_items` (`updatedAt`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_encrypted_vault_items_spaceId_updatedAt` ON `encrypted_vault_items` (`spaceId`, `updatedAt`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): NetNotDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     NetNotDatabase::class.java,
                     "netnot_e2e_vault.db"
-                ).addMigrations(MIGRATION_1_2)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

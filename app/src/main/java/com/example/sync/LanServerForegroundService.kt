@@ -19,6 +19,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import java.lang.ref.WeakReference
 
 /**
  * Lightweight Play-compliant `dataSync` ForegroundService that keeps the embedded
@@ -34,6 +35,10 @@ class LanServerForegroundService : Service() {
         private const val ACTION_STOP = "com.example.sync.ACTION_STOP_LAN_SERVER"
         private const val EXTRA_URL = "extra_url"
         private const val IDLE_TIMEOUT_MS = 15L * 60L * 1000L // Auto-stop after 15 min idle
+        private const val WAKE_REFRESH_INTERVAL_MS = 60_000L
+
+        @Volatile
+        private var activeInstance: WeakReference<LanServerForegroundService>? = null
 
         @Volatile
         var isRunning: Boolean = false
@@ -48,6 +53,9 @@ class LanServerForegroundService : Service() {
 
         fun touchActivity() {
             lastActivityMs = System.currentTimeMillis()
+            if (isRunning) {
+                activeInstance?.get()?.refreshLocksIfActive()
+            }
         }
 
         fun startOrUpdate(context: Context, url: String) {
@@ -71,19 +79,18 @@ class LanServerForegroundService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private val lockMonitor = Any()
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    @Volatile
+    private var lastLockRefreshMs: Long = 0L
     private val idleHandler = Handler(Looper.getMainLooper())
     private val idleCheckRunnable = object : Runnable {
         override fun run() {
             if (!isRunning) return
             val elapsed = System.currentTimeMillis() - lastActivityMs
             if (elapsed >= IDLE_TIMEOUT_MS) {
-                isRunning = false
-                releaseLocks()
-                onStopRequested?.invoke()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                stopGracefully()
             } else {
                 val remaining = (IDLE_TIMEOUT_MS - elapsed).coerceAtLeast(10_000L)
                 idleHandler.postDelayed(this, remaining.coerceAtMost(60_000L))
@@ -93,12 +100,7 @@ class LanServerForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            isRunning = false
-            idleHandler.removeCallbacks(idleCheckRunnable)
-            releaseLocks()
-            onStopRequested?.invoke()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            stopGracefully()
             return START_NOT_STICKY
         }
 
@@ -111,25 +113,62 @@ class LanServerForegroundService : Service() {
         runCatching {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
             isRunning = true
+            activeInstance = WeakReference(this)
             lastActivityMs = System.currentTimeMillis()
             acquireLocks()
             idleHandler.removeCallbacks(idleCheckRunnable)
             idleHandler.postDelayed(idleCheckRunnable, 60_000L)
         }.onFailure {
+            isRunning = false
+            activeInstance = null
             releaseLocks()
             stopSelf()
         }
-        return START_STICKY
+        return START_NOT_STICKY
+    }
+
+    private fun stopGracefully() {
+        isRunning = false
+        activeInstance = null
+        idleHandler.removeCallbacks(idleCheckRunnable)
+        releaseLocks()
+        onStopRequested?.invoke()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     override fun onDestroy() {
         isRunning = false
+        activeInstance = null
         idleHandler.removeCallbacks(idleCheckRunnable)
         releaseLocks()
         super.onDestroy()
     }
 
+    private fun refreshLocksIfActive() {
+        val now = System.currentTimeMillis()
+        synchronized(lockMonitor) {
+            if (!isRunning || now - lastActivityMs >= IDLE_TIMEOUT_MS) {
+                return
+            }
+            val wakeNeedsRefresh = wakeLock?.isHeld != true || now - lastLockRefreshMs >= WAKE_REFRESH_INTERVAL_MS
+            if (wakeNeedsRefresh || wifiLock?.isHeld != true) {
+                acquireLocksLocked(now)
+            }
+        }
+    }
+
     private fun acquireLocks() {
+        val now = System.currentTimeMillis()
+        synchronized(lockMonitor) {
+            if (!isRunning || now - lastActivityMs >= IDLE_TIMEOUT_MS) {
+                return
+            }
+            acquireLocksLocked(now)
+        }
+    }
+
+    private fun acquireLocksLocked(nowMs: Long) {
         runCatching {
             if (wakeLock == null) {
                 val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -137,9 +176,8 @@ class LanServerForegroundService : Service() {
                     setReferenceCounted(false)
                 }
             }
-            if (wakeLock?.isHeld != true) {
-                wakeLock?.acquire(IDLE_TIMEOUT_MS + 60_000L) // Safety cap matching idle timeout
-            }
+            wakeLock?.acquire(IDLE_TIMEOUT_MS)
+            lastLockRefreshMs = nowMs
         }
         runCatching {
             if (wifiLock == null) {
@@ -161,8 +199,11 @@ class LanServerForegroundService : Service() {
     }
 
     private fun releaseLocks() {
-        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
-        runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
+        synchronized(lockMonitor) {
+            runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+            runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
+            lastLockRefreshMs = 0L
+        }
     }
 
     private fun ensureChannel() {

@@ -71,8 +71,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +83,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -164,6 +168,8 @@ fun NotesFeedScreen(
     onTogglePin: (VaultItem) -> Unit,
     onDeleteItem: (VaultItem) -> Unit,
     onDeleteItems: (List<VaultItem>) -> Unit = { list -> list.forEach(onDeleteItem) },
+    onBulkPin: ((List<VaultItem>) -> Unit)? = null,
+    onQuickCreateTask: (title: String, dueDateMillis: Long?) -> Unit = { _, _ -> },
     onExportCalendar: (VaultItem) -> Unit,
     onCopyFeedback: (String) -> Unit,
     onToggleAudioPlayback: (String) -> Unit,
@@ -237,6 +243,9 @@ fun NotesFeedScreen(
             FeedFilter.TASKS to allSpaceItems.count { it.isTaskNote }
         )
     }
+
+    val pinnedItems = remember(items) { items.filter { it.isPinned } }
+    val regularItems = remember(items) { items.filterNot { it.isPinned } }
 
     // Open Essentials [ E ] Quick Capture & Anytype Objects Launcher Sheet
     if (showEssentialSheet) {
@@ -630,9 +639,11 @@ fun NotesFeedScreen(
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (isSelectionMode) {
-                // CONTEXTUAL MULTI-SELECT TOP ACTION BAR (Exit • Count • Select All • Bulk Delete)
+                // CONTEXTUAL MULTI-SELECT TOP ACTION BAR (Exit • Count • Select All • Pin • Delete)
                 val visibleList = if (pagerState.currentPage == 1) items else allSpaceItems
                 val allVisibleSelected = visibleList.isNotEmpty() && visibleList.all { it.id in selectedIds }
+                val selectedItemsList = allSpaceItems.filter { it.id in selectedIds }
+                val allSelectedPinned = selectedItemsList.isNotEmpty() && selectedItemsList.all { it.isPinned }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -642,8 +653,9 @@ fun NotesFeedScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f, fill = false),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
                             onClick = { selectedIds = emptySet() },
@@ -668,13 +680,15 @@ fun NotesFeedScreen(
                         Text(
                             text = "${selectedIds.size} selected",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onBackground
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
                             onClick = {
@@ -694,8 +708,46 @@ fun NotesFeedScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
                             )
+                        }
+
+                        Surface(
+                            onClick = {
+                                val toPin = allSpaceItems.filter { it.id in selectedIds }
+                                selectedIds = emptySet()
+                                if (onBulkPin != null) {
+                                    onBulkPin(toPin)
+                                } else {
+                                    val shouldPin = toPin.any { !it.isPinned }
+                                    toPin.filter { it.isPinned != shouldPin }.forEach(onTogglePin)
+                                }
+                            },
+                            modifier = Modifier.testTag("bulk_pin_selected_button"),
+                            shape = CircleShape,
+                            color = if (allSelectedPinned) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(40.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PushPin,
+                                    contentDescription = if (allSelectedPinned) "Unpin selected" else "Pin selected",
+                                    tint = if (allSelectedPinned) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
 
                         Surface(
@@ -711,15 +763,15 @@ fun NotesFeedScreen(
                             Row(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.DeleteOutline,
                                     contentDescription = "Delete selected",
                                     tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                                 Text(
                                     text = "Delete",
@@ -856,6 +908,7 @@ fun NotesFeedScreen(
                         },
                         onItemLongPress = { item -> toggleSelect(item.id) },
                         onToggleTaskComplete = onToggleTaskComplete,
+                        onQuickCreateTask = onQuickCreateTask,
                         onCreateObject = onCreateObject,
                         onOpenAllTasks = {
                             if (selectedTag != null) onTagClick(selectedTag)
@@ -887,7 +940,52 @@ fun NotesFeedScreen(
                             )
                         }
                     } else {
-                        staggeredItems(items, key = { it.id }) { item ->
+                        if (pinnedItems.isNotEmpty()) {
+                            item(span = StaggeredGridItemSpan.FullLine, key = "grid_header_pinned") {
+                                FeedSectionHeader(
+                                    title = "PINNED",
+                                    modifier = Modifier.testTag("feed_section_pinned")
+                                )
+                            }
+                            staggeredItems(pinnedItems, key = { it.id }) { item ->
+                                val isSelected = item.id in selectedIds
+                                OpenEssentialsMasonryCard(
+                                    item = item,
+                                    dateFmt = dateFmt,
+                                    isPlayingThis = playbackState.playingFileName == item.audioFileName && playbackState.isPlaying,
+                                    isSelectionMode = isSelectionMode,
+                                    isSelected = isSelected,
+                                    onClick = {
+                                        if (isSelectionMode) toggleSelect(item.id) else onItemClick(item)
+                                    },
+                                    onDoubleTap = {
+                                        if (isSelectionMode) {
+                                            toggleSelect(item.id)
+                                        } else {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onItemDoubleTap(item)
+                                        }
+                                    },
+                                    onLongPress = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        toggleSelect(item.id)
+                                    },
+                                    onToggleComplete = { onToggleTaskComplete(item) },
+                                    onToggleAudio = { item.audioFileName?.let(onToggleAudioPlayback) }
+                                )
+                            }
+                            if (regularItems.isNotEmpty()) {
+                                item(span = StaggeredGridItemSpan.FullLine, key = "grid_header_others") {
+                                    FeedSectionHeader(
+                                        title = "OTHERS",
+                                        modifier = Modifier
+                                            .padding(top = 6.dp)
+                                            .testTag("feed_section_others")
+                                    )
+                                }
+                            }
+                        }
+                        staggeredItems(regularItems, key = { it.id }) { item ->
                             val isSelected = item.id in selectedIds
                             OpenEssentialsMasonryCard(
                                 item = item,
@@ -917,9 +1015,11 @@ fun NotesFeedScreen(
                     }
                 }
             } else {
-                // SINGLE-COLUMN COMPACT LIST VIEW
+                // SINGLE-COLUMN COMPACT LIST VIEW WITH PINNED GROUPING & SWIPE ACTIONS
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("notes_list_view"),
                     contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 104.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -932,32 +1032,93 @@ fun NotesFeedScreen(
                             )
                         }
                     } else {
-                        items(items, key = { it.id }) { item ->
+                        if (pinnedItems.isNotEmpty()) {
+                            item(key = "list_header_pinned") {
+                                FeedSectionHeader(
+                                    title = "PINNED",
+                                    modifier = Modifier.testTag("feed_section_pinned")
+                                )
+                            }
+                            items(pinnedItems, key = { it.id }) { item ->
+                                val isSelected = item.id in selectedIds
+                                SwipeableListCaptureRow(
+                                    item = item,
+                                    isSelectionMode = isSelectionMode,
+                                    onToggleComplete = onToggleTaskComplete,
+                                    onTogglePin = onTogglePin,
+                                    onDelete = onDeleteItem
+                                ) {
+                                    OpenEssentialsMasonryCard(
+                                        item = item,
+                                        dateFmt = dateFmt,
+                                        isPlayingThis = playbackState.playingFileName == item.audioFileName && playbackState.isPlaying,
+                                        isSelectionMode = isSelectionMode,
+                                        isSelected = isSelected,
+                                        onClick = {
+                                            if (isSelectionMode) toggleSelect(item.id) else onItemClick(item)
+                                        },
+                                        onDoubleTap = {
+                                            if (isSelectionMode) {
+                                                toggleSelect(item.id)
+                                            } else {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onItemDoubleTap(item)
+                                            }
+                                        },
+                                        onLongPress = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            toggleSelect(item.id)
+                                        },
+                                        onToggleComplete = { onToggleTaskComplete(item) },
+                                        onToggleAudio = { item.audioFileName?.let(onToggleAudioPlayback) }
+                                    )
+                                }
+                            }
+                            if (regularItems.isNotEmpty()) {
+                                item(key = "list_header_others") {
+                                    FeedSectionHeader(
+                                        title = "OTHERS",
+                                        modifier = Modifier
+                                            .padding(top = 6.dp)
+                                            .testTag("feed_section_others")
+                                    )
+                                }
+                            }
+                        }
+                        items(regularItems, key = { it.id }) { item ->
                             val isSelected = item.id in selectedIds
-                            OpenEssentialsMasonryCard(
+                            SwipeableListCaptureRow(
                                 item = item,
-                                dateFmt = dateFmt,
-                                isPlayingThis = playbackState.playingFileName == item.audioFileName && playbackState.isPlaying,
                                 isSelectionMode = isSelectionMode,
-                                isSelected = isSelected,
-                                onClick = {
-                                    if (isSelectionMode) toggleSelect(item.id) else onItemClick(item)
-                                },
-                                onDoubleTap = {
-                                    if (isSelectionMode) {
+                                onToggleComplete = onToggleTaskComplete,
+                                onTogglePin = onTogglePin,
+                                onDelete = onDeleteItem
+                            ) {
+                                OpenEssentialsMasonryCard(
+                                    item = item,
+                                    dateFmt = dateFmt,
+                                    isPlayingThis = playbackState.playingFileName == item.audioFileName && playbackState.isPlaying,
+                                    isSelectionMode = isSelectionMode,
+                                    isSelected = isSelected,
+                                    onClick = {
+                                        if (isSelectionMode) toggleSelect(item.id) else onItemClick(item)
+                                    },
+                                    onDoubleTap = {
+                                        if (isSelectionMode) {
+                                            toggleSelect(item.id)
+                                        } else {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onItemDoubleTap(item)
+                                        }
+                                    },
+                                    onLongPress = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         toggleSelect(item.id)
-                                    } else {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onItemDoubleTap(item)
-                                    }
-                                },
-                                onLongPress = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    toggleSelect(item.id)
-                                },
-                                onToggleComplete = { onToggleTaskComplete(item) },
-                                onToggleAudio = { item.audioFileName?.let(onToggleAudioPlayback) }
-                            )
+                                    },
+                                    onToggleComplete = { onToggleTaskComplete(item) },
+                                    onToggleAudio = { item.audioFileName?.let(onToggleAudioPlayback) }
+                                )
+                            }
                         }
                     }
                 }
@@ -1289,7 +1450,7 @@ private fun OpenEssentialsMasonryCard(
                 }
             }
 
-            // Top-right selection badge overlay during multi-select mode
+            // Top-right selection badge overlay during multi-select mode, or subtle pin indicator
             if (isSelectionMode) {
                 Box(
                     modifier = Modifier
@@ -1312,8 +1473,171 @@ private fun OpenEssentialsMasonryCard(
                         )
                     }
                 }
+            } else if (item.isPinned) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(9.dp)
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (hasImage) Color.Black.copy(alpha = 0.55f)
+                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PushPin,
+                        contentDescription = "Pinned",
+                        tint = if (hasImage) Color.White else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun FeedSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (title == "PINNED") {
+            Icon(
+                imageVector = Icons.Filled.PushPin,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(12.dp)
+            )
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium.copy(
+                letterSpacing = 1.8.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.sp
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableListCaptureRow(
+    item: VaultItem,
+    isSelectionMode: Boolean,
+    onToggleComplete: (VaultItem) -> Unit,
+    onTogglePin: (VaultItem) -> Unit,
+    onDelete: (VaultItem) -> Unit,
+    content: @Composable () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    val latestItem by rememberUpdatedState(item)
+    val latestToggleComplete by rememberUpdatedState(onToggleComplete)
+    val latestTogglePin by rememberUpdatedState(onTogglePin)
+    val latestDelete by rememberUpdatedState(onDelete)
+
+    val swipeState = rememberSwipeToDismissBoxState()
+    LaunchedEffect(swipeState.currentValue) {
+        when (swipeState.currentValue) {
+            SwipeToDismissBoxValue.StartToEnd -> {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (latestItem.isTaskNote) {
+                    latestToggleComplete(latestItem)
+                } else {
+                    latestTogglePin(latestItem)
+                }
+                swipeState.reset()
+            }
+            SwipeToDismissBoxValue.EndToStart -> {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                latestDelete(latestItem)
+            }
+            SwipeToDismissBoxValue.Settled -> Unit
+        }
+    }
+
+    SwipeToDismissBox(
+        state = swipeState,
+        enableDismissFromStartToEnd = !isSelectionMode,
+        enableDismissFromEndToStart = !isSelectionMode,
+        backgroundContent = {
+            val dir = swipeState.dismissDirection
+            val isStartAction = dir == SwipeToDismissBoxValue.StartToEnd
+            val isEndAction = dir == SwipeToDismissBoxValue.EndToStart
+            val bgColor = when {
+                isStartAction && item.isTaskNote -> PhosphorGreen.copy(alpha = 0.2f)
+                isStartAction -> MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                isEndAction -> DangerCrimson.copy(alpha = 0.22f)
+                else -> Color.Transparent
+            }
+            val fgColor = when {
+                isStartAction && item.isTaskNote -> PhosphorGreen
+                isStartAction -> MaterialTheme.colorScheme.primary
+                isEndAction -> DangerCrimson
+                else -> Color.Transparent
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(bgColor)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = if (isEndAction) Alignment.CenterEnd else Alignment.CenterStart
+            ) {
+                if (isStartAction) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (item.isTaskNote) Icons.Filled.Check else Icons.Filled.PushPin,
+                            contentDescription = null,
+                            tint = fgColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = when {
+                                item.isTaskNote && item.isCompleted -> "Undo"
+                                item.isTaskNote -> "Done"
+                                item.isPinned -> "Unpin"
+                                else -> "Pin"
+                            },
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = fgColor
+                        )
+                    }
+                } else if (isEndAction) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Delete",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = fgColor
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.DeleteOutline,
+                            contentDescription = null,
+                            tint = fgColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+    ) {
+        content()
     }
 }
 

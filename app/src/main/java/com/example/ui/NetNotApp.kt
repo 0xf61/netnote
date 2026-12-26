@@ -295,6 +295,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                         onUpdateTaskSchedule = { dueMs, repeatRule ->
                             viewModel.updateTaskSchedule(editing, dueMs, repeatRule)
                         },
+                        onSave = { updated -> viewModel.saveEditedItem(updated, closeAfter = false) },
                         onExportCalendar = { exportToCalendar(editing) },
                         onDelete = { viewModel.deleteItem(editing) }
                     )
@@ -512,6 +513,15 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                             onTogglePin = viewModel::togglePin,
                                             onDeleteItem = viewModel::deleteItem,
                                             onDeleteItems = viewModel::deleteItems,
+                                            onQuickCreateTask = { title, dueMs ->
+                                                viewModel.createTaskFromAiAction(
+                                                    com.example.ai.ExtractedActionItem(
+                                                        title = title,
+                                                        dueDateMillis = dueMs,
+                                                        priority = com.example.model.TaskPriority.MEDIUM
+                                                    )
+                                                )
+                                            },
                                             onExportCalendar = exportCalendar,
                                             onCopyFeedback = viewModel::showMessage,
                                             onToggleAudioPlayback = viewModel.voiceManager::togglePlayback,

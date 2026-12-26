@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -257,6 +258,24 @@ private fun serializeBlocksToMarkdown(blocks: List<EditorBlock>): String {
     }.trimEnd()
 }
 
+private fun quickEditorDateMillis(daysOffset: Int, hourOfDay: Int = 10): Long {
+    return Calendar.getInstance().apply {
+        add(Calendar.DAY_OF_YEAR, daysOffset)
+        set(Calendar.HOUR_OF_DAY, hourOfDay)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+}
+
+private fun isSameCalendarDay(epochMs: Long?, daysOffset: Int): Boolean {
+    if (epochMs == null) return false
+    val target = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, daysOffset) }
+    val candidate = Calendar.getInstance().apply { timeInMillis = epochMs }
+    return target.get(Calendar.YEAR) == candidate.get(Calendar.YEAR) &&
+        target.get(Calendar.DAY_OF_YEAR) == candidate.get(Calendar.DAY_OF_YEAR)
+}
+
 private enum class EditorViewMode { BLOCKS, PREVIEW }
 
 /**
@@ -347,6 +366,7 @@ fun NoteEditorScreen(
     }
     var showAiPanel by remember(item.id) { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showQuickDateRow by remember(item.id) { mutableStateOf(false) }
 
     val dateFmt = remember { SimpleDateFormat("dd MMM", Locale.ENGLISH) }
     val activeSpaceName = spaces.firstOrNull { it.spaceId == spaceId }?.name ?: "Personal"
@@ -1113,7 +1133,7 @@ fun NoteEditorScreen(
                             color = MetaTypeGold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
-                                .clickable { showDatePicker = true }
+                                .clickable { showQuickDateRow = !showQuickDateRow }
                                 .testTag("editor_due_date_chip")
                         )
                     }
@@ -1127,6 +1147,19 @@ fun NoteEditorScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
                                 .clickable { tags = tags.filterNot { it == tag } }
+                        )
+                    }
+
+                    if (dueDateMillis == null) {
+                        Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                        Text(
+                            text = "+ Date",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (showQuickDateRow) MetaTypeGold else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable { showQuickDateRow = !showQuickDateRow }
+                                .testTag("editor_add_date_inline")
                         )
                     }
 
@@ -1161,6 +1194,74 @@ fun NoteEditorScreen(
                                 .clickable { showInlineTagInput = true }
                                 .testTag("editor_add_tag_inline")
                         )
+                    }
+                }
+
+                // Compact Quick Date Chips row (Today / Tomorrow / Next Week / Clear + calendar picker)
+                AnimatedVisibility(visible = showQuickDateRow || isTaskTagged || dueDateMillis != null) {
+                    val isTodaySelected = isSameCalendarDay(dueDateMillis, 0)
+                    val isTomorrowSelected = isSameCalendarDay(dueDateMillis, 1)
+                    val isNextWeekSelected = isSameCalendarDay(dueDateMillis, 7)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("editor_quick_date_row"),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        QuickDateChip(
+                            label = "Today",
+                            selected = isTodaySelected,
+                            testTag = "editor_quick_date_today",
+                            onClick = {
+                                dueDateMillis = if (isTodaySelected) null else quickEditorDateMillis(0, hourOfDay = 18)
+                            }
+                        )
+                        QuickDateChip(
+                            label = "Tomorrow",
+                            selected = isTomorrowSelected,
+                            testTag = "editor_quick_date_tomorrow",
+                            onClick = {
+                                dueDateMillis = if (isTomorrowSelected) null else quickEditorDateMillis(1, hourOfDay = 10)
+                            }
+                        )
+                        QuickDateChip(
+                            label = "Next Week",
+                            selected = isNextWeekSelected,
+                            testTag = "editor_quick_date_next_week",
+                            onClick = {
+                                dueDateMillis = if (isNextWeekSelected) null else quickEditorDateMillis(7, hourOfDay = 10)
+                            }
+                        )
+                        if (dueDateMillis != null) {
+                            QuickDateChip(
+                                label = "Clear",
+                                selected = false,
+                                isDestructive = true,
+                                testTag = "editor_quick_date_clear",
+                                onClick = { dueDateMillis = null }
+                            )
+                        }
+                        Surface(
+                            onClick = { showDatePicker = true },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.testTag("editor_open_full_date_picker")
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CalendarMonth,
+                                    contentDescription = "Pick date",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1468,81 +1569,158 @@ fun NoteEditorScreen(
                     }
                 }
             }
-        }
 
-        // CLEAN FLOATING BOTTOM BAR (matching screenshot: [🔍] left, [🖼] middle, [+] right — ZERO formatter clutter!)
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                onClick = { showInNoteSearch = !showInNoteSearch },
-                modifier = Modifier.testTag("editor_search_button"),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface
-            ) {
-                Box(
+            // MINIMAL BLOCK FORMAT STRIP (rides cleanly above keyboard / bottom bar in Edit mode)
+            if (viewMode == EditorViewMode.BLOCKS) {
+                val activeKind = blocks.getOrNull(focusedBlockIndex)?.kind
+                Surface(
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(46.dp),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("editor_block_format_strip"),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Search,
-                        contentDescription = "Search in page",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BlockFormatChip(
+                            icon = Icons.Filled.CheckBox,
+                            label = "To-do",
+                            active = activeKind == BlockKind.TODO,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("editor_format_todo"),
+                            onClick = {
+                                applyBlockKind(if (activeKind == BlockKind.TODO) BlockKind.PARAGRAPH else BlockKind.TODO)
+                            }
+                        )
+                        BlockFormatChip(
+                            icon = Icons.Filled.FormatListBulleted,
+                            label = "Bullet",
+                            active = activeKind == BlockKind.BULLET,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("editor_format_bullet"),
+                            onClick = {
+                                applyBlockKind(if (activeKind == BlockKind.BULLET) BlockKind.PARAGRAPH else BlockKind.BULLET)
+                            }
+                        )
+                        BlockFormatChip(
+                            icon = Icons.Filled.Title,
+                            label = when (activeKind) {
+                                BlockKind.H1 -> "H1"
+                                BlockKind.H2 -> "H2"
+                                else -> "Heading"
+                            },
+                            active = activeKind == BlockKind.H1 || activeKind == BlockKind.H2,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("editor_format_heading"),
+                            onClick = {
+                                val next = when (activeKind) {
+                                    BlockKind.H1 -> BlockKind.H2
+                                    BlockKind.H2 -> BlockKind.PARAGRAPH
+                                    else -> BlockKind.H1
+                                }
+                                applyBlockKind(next)
+                            }
+                        )
+                        BlockFormatChip(
+                            icon = Icons.Filled.Image,
+                            label = "Image",
+                            active = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("editor_format_image"),
+                            onClick = {
+                                inlineImagePicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
+                        )
+                    }
                 }
             }
 
-            Surface(
-                onClick = {
-                    inlineImagePicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
-                modifier = Modifier.testTag("editor_quick_image_button"),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface
+            // CLEAN BOTTOM BAR (matching screenshot: [🔍] left, [🖼] middle, [+] right)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(46.dp),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    onClick = { showInNoteSearch = !showInNoteSearch },
+                    modifier = Modifier.testTag("editor_search_button"),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Image,
-                        contentDescription = "Add image",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(46.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = "Search in page",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
-            }
 
-            Surface(
-                onClick = { showInsertSheet = true },
-                modifier = Modifier.testTag("editor_insert_block_button"),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface
-            ) {
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(46.dp),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    onClick = {
+                        inlineImagePicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    modifier = Modifier.testTag("editor_quick_image_button"),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = "Insert block",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(46.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Image,
+                            contentDescription = "Add image",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = { showInsertSheet = true },
+                    modifier = Modifier.testTag("editor_insert_block_button"),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(46.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = "Insert block",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }
@@ -1839,6 +2017,94 @@ private fun AnytypeBlockRow(
                 inner()
             }
         )
+    }
+}
+
+@Composable
+private fun QuickDateChip(
+    label: String,
+    selected: Boolean,
+    testTag: String,
+    isDestructive: Boolean = false,
+    onClick: () -> Unit
+) {
+    val bgColor = when {
+        selected -> MetaTypeGold.copy(alpha = 0.2f)
+        isDestructive -> MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val fgColor = when {
+        selected -> MetaTypeGold
+        isDestructive -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = bgColor,
+        border = if (selected) {
+            BorderStroke(0.8.dp, MetaTypeGold.copy(alpha = 0.65f))
+        } else {
+            null
+        },
+        modifier = Modifier.testTag(testTag)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            ),
+            color = fgColor,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun BlockFormatChip(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val bgColor = if (active) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+    } else {
+        MaterialTheme.colorScheme.background
+    }
+    val fgColor = if (active) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = fgColor,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = fgColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

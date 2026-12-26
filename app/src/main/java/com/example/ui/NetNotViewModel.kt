@@ -852,6 +852,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                 if (LocalCalendarSyncManager.deleteItemFromLocalCalendar(getApplication(), item.id)) {
                     removedCalendarCount++
                 }
+                com.example.location.LocationReminderManager.cancelProximityReminder(getApplication(), item.id)
                 repository.softDeleteItem(item)
             }
             if (_editingItem.value?.id in ids) {

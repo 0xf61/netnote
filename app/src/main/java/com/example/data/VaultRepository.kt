@@ -39,6 +39,31 @@ class VaultRepository(
 ) {
     private val unlockEpoch = MutableStateFlow(0)
     private val unlockedSpaceKeys = ConcurrentHashMap<String, ByteArray>()
+    private val decryptCache = ConcurrentHashMap<String, Pair<String, VaultItem>>()
+
+    fun clearDecryptCache() {
+        decryptCache.clear()
+    }
+
+    private fun decryptEntityCached(entity: EncryptedItemEntity): VaultItem? {
+        val cached = decryptCache[entity.id]
+        if (cached != null &&
+            cached.first == entity.contentHash &&
+            cached.second.spaceId == entity.spaceId &&
+            cached.second.keyVersion == entity.keyVersion
+        ) {
+            return cached.second
+        }
+        val plainJson = decryptForSpace(entity.spaceId, entity.encryptedPayload) ?: return null
+        val item = VaultItem.fromPayloadJson(plainJson)?.copy(
+            spaceId = entity.spaceId,
+            keyVersion = entity.keyVersion
+        ) ?: return null
+        if (entity.contentHash.isNotEmpty()) {
+            decryptCache[entity.id] = entity.contentHash to item
+        }
+        return item
+    }
 
     @Volatile
     private var activeUserId: String = ""
@@ -57,19 +82,19 @@ class VaultRepository(
         unlockEpoch
     ) { entities, _, _ ->
         if (!crypto.isUnlocked()) {
+            clearDecryptCache()
             emptyList()
         } else {
-            entities.mapNotNull { entity ->
-                val plainJson = decryptForSpace(entity.spaceId, entity.encryptedPayload)
-                    ?: return@mapNotNull null
-                VaultItem.fromPayloadJson(plainJson)?.copy(
-                    spaceId = entity.spaceId,
-                    keyVersion = entity.keyVersion
-                )
+            val activeIds = HashSet<String>(entities.size * 2)
+            val decryptedItems = entities.mapNotNull { entity ->
+                activeIds.add(entity.id)
+                decryptEntityCached(entity)
             }.sortedWith(
                 compareByDescending<VaultItem> { it.isPinned }
                     .thenByDescending { it.updatedAt }
             )
+            decryptCache.keys.retainAll(activeIds)
+            decryptedItems
         }
     }.flowOn(Dispatchers.Default)
 
@@ -217,6 +242,7 @@ class VaultRepository(
 
     private suspend fun unlockAllSpacesForCurrentUser() {
         unlockedSpaceKeys.clear()
+        clearDecryptCache()
         val allSpaces = spaceDao.getAllSpaces()
         for (space in allSpaces) {
             val myMembership = spaceDao.getMembership(space.spaceId, activeUserId)
@@ -405,6 +431,7 @@ class VaultRepository(
             }
 
             unlockedSpaceKeys[spaceId] = newKey
+            clearDecryptCache()
             notifyKeyUpdated()
             refreshWidgetCache()
             newVersion to reEncryptedItems.size
@@ -497,19 +524,21 @@ class VaultRepository(
     }
 
     suspend fun getAllActiveItemsSnapshot(): List<VaultItem> = withContext(Dispatchers.Default) {
-        if (!crypto.isUnlocked()) return@withContext emptyList()
-        dao.getAllEncryptedItemsForSync()
-            .filter { !it.isDeleted }
+        if (!crypto.isUnlocked()) {
+            clearDecryptCache()
+            return@withContext emptyList()
+        }
+        val activeEntities = dao.getAllEncryptedItemsForSync().filter { !it.isDeleted }
+        val activeIds = HashSet<String>(activeEntities.size * 2)
+        val items = activeEntities
             .mapNotNull { entity ->
-                decryptForSpace(entity.spaceId, entity.encryptedPayload)?.let { json ->
-                    VaultItem.fromPayloadJson(json)?.copy(
-                        spaceId = entity.spaceId,
-                        keyVersion = entity.keyVersion
-                    )
-                }
+                activeIds.add(entity.id)
+                decryptEntityCached(entity)
             }
             .filter { !it.isDeleted }
             .sortedWith(compareByDescending<VaultItem> { it.isPinned }.thenByDescending { it.updatedAt })
+        decryptCache.keys.retainAll(activeIds)
+        items
     }
 
     suspend fun toggleTaskCompletedById(itemId: String): Boolean = withContext(Dispatchers.Default) {
@@ -536,6 +565,7 @@ class VaultRepository(
             }
 
             crypto.unlockWithRecoveryPhrase(newPhrase)
+            clearDecryptCache()
             val sealed = crypto.sealPhraseForDeviceStorage(newPhrase)
             preferences.saveSealedPhrase(sealed, confirmed = true)
 
@@ -560,8 +590,13 @@ class VaultRepository(
             existingPersonal.size
         }
 
-    suspend fun exportEncryptedBlobs(): List<SyncBlobDto> = withContext(Dispatchers.Default) {
-        dao.getAllEncryptedItemsForSync().map { entity ->
+    suspend fun exportEncryptedBlobs(sinceMillis: Long = 0L): List<SyncBlobDto> = withContext(Dispatchers.Default) {
+        val entities = if (sinceMillis > 0L) {
+            dao.getItemsUpdatedSince(sinceMillis)
+        } else {
+            dao.getAllEncryptedItemsForSync()
+        }
+        entities.map { entity ->
             SyncBlobDto(
                 id = entity.id,
                 spaceId = entity.spaceId,
@@ -576,38 +611,41 @@ class VaultRepository(
     }
 
     suspend fun mergeRemoteBlobs(remoteBlobs: List<SyncBlobDto>): Int = withContext(Dispatchers.Default) {
-        if (!crypto.isUnlocked()) return@withContext 0
-        var appliedCount = 0
-        val toSave = mutableListOf<EncryptedItemEntity>()
+        if (!crypto.isUnlocked() || remoteBlobs.isEmpty()) return@withContext 0
+        val localById = remoteBlobs
+            .map { it.id }
+            .distinct()
+            .chunked(500)
+            .flatMap { chunk -> dao.getByIds(chunk) }
+            .associateBy { it.id }
+        val pendingById = LinkedHashMap<String, EncryptedItemEntity>()
         for (blob in remoteBlobs) {
+            val current = pendingById[blob.id] ?: localById[blob.id]
+            if (current != null && blob.updatedAt <= current.updatedAt && blob.keyVersion <= current.keyVersion) {
+                continue
+            }
             val decrypted = decryptForSpace(blob.spaceId, blob.encryptedPayload) ?: continue
             val parsed = VaultItem.fromPayloadJson(decrypted) ?: continue
             if (parsed.id != blob.id || parsed.spaceId != blob.spaceId || parsed.updatedAt != blob.updatedAt) {
                 continue
             }
-            val local = dao.getById(blob.id)
-            if (local == null || blob.updatedAt > local.updatedAt || blob.keyVersion > local.keyVersion) {
-                toSave.add(
-                    EncryptedItemEntity(
-                        id = blob.id,
-                        spaceId = blob.spaceId,
-                        keyVersion = blob.keyVersion,
-                        itemType = parsed.type.name,
-                        encryptedPayload = blob.encryptedPayload,
-                        contentHash = blob.contentHash.ifEmpty { crypto.sha256Hex(blob.encryptedPayload) },
-                        updatedAt = blob.updatedAt,
-                        isDeleted = blob.isDeleted || parsed.isDeleted
-                    )
-                )
-                appliedCount++
-            }
+            pendingById[blob.id] = EncryptedItemEntity(
+                id = blob.id,
+                spaceId = blob.spaceId,
+                keyVersion = blob.keyVersion,
+                itemType = parsed.type.name,
+                encryptedPayload = blob.encryptedPayload,
+                contentHash = crypto.sha256Hex(blob.encryptedPayload),
+                updatedAt = blob.updatedAt,
+                isDeleted = blob.isDeleted || parsed.isDeleted
+            )
         }
-        if (toSave.isNotEmpty()) {
-            dao.upsertAll(toSave)
+        if (pendingById.isNotEmpty()) {
+            dao.upsertAll(pendingById.values.toList())
             preferences.setLastSyncTimestamp(System.currentTimeMillis())
             refreshWidgetCache()
         }
-        appliedCount
+        pendingById.size
     }
 
     suspend fun refreshWidgetCache() = withContext(Dispatchers.Default) {

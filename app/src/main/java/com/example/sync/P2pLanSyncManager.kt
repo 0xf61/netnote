@@ -795,11 +795,14 @@ class P2pLanSyncManager(
                 }
 
                 method == "GET" && path == "/api/v1/blobs" -> {
-                    val blobs = repository.exportEncryptedBlobs()
+                    val since = parseQueryParam(query, "since")?.trim()?.toLongOrNull() ?: 0L
+                    val serverTime = System.currentTimeMillis()
+                    val blobs = repository.exportEncryptedBlobs(since)
                     val arr = JSONArray()
                     blobs.forEach { arr.put(it.toJsonObject()) }
                     val resp = JSONObject().apply {
                         put("fingerprint", repository.crypto.getVaultFingerprint())
+                        put("serverTime", serverTime)
                         put("blobs", arr)
                     }.toString()
                     writeHttpResponse(output, "200 OK", "application/json; charset=utf-8", resp, allowedOrigin)
@@ -932,6 +935,36 @@ class P2pLanSyncManager(
                     }
                 }
 
+                method == "GET" && path == "/manifest.webmanifest" -> {
+                    writeHttpResponse(
+                        output,
+                        "200 OK",
+                        "application/manifest+json; charset=utf-8",
+                        buildWebManifestJson(),
+                        allowedOrigin
+                    )
+                }
+
+                method == "GET" && path == "/icon.svg" -> {
+                    writeHttpResponse(
+                        output,
+                        "200 OK",
+                        "image/svg+xml; charset=utf-8",
+                        buildIconSvg(),
+                        allowedOrigin
+                    )
+                }
+
+                method == "GET" && path == "/sw.js" -> {
+                    writeHttpResponse(
+                        output,
+                        "200 OK",
+                        "application/javascript; charset=utf-8",
+                        buildServiceWorkerJs(),
+                        allowedOrigin
+                    )
+                }
+
                 method == "GET" && path == "/favicon.ico" -> {
                     writeHttpResponse(output, "204 No Content", "image/x-icon", "", allowedOrigin)
                 }
@@ -948,6 +981,136 @@ class P2pLanSyncManager(
             }
         }
     }
+
+    private fun buildWebManifestJson(): String = """
+        {
+          "name": "NetNote",
+          "short_name": "NetNote",
+          "description": "End-to-end encrypted local-first notes",
+          "start_url": "/",
+          "scope": "/",
+          "display": "standalone",
+          "background_color": "#0A0A0B",
+          "theme_color": "#FF6611",
+          "icons": [
+            {
+              "src": "/icon.svg",
+              "sizes": "any",
+              "type": "image/svg+xml",
+              "purpose": "any maskable"
+            }
+          ]
+        }
+    """.trimIndent()
+
+    private fun buildIconSvg(): String = """
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+          <rect width="512" height="512" rx="112" fill="#0A0A0B"/>
+          <rect x="20" y="20" width="472" height="472" rx="96" fill="none" stroke="#1E1E24" stroke-width="6"/>
+          <g fill="#FF6611">
+            <circle cx="136" cy="136" r="21"/>
+            <circle cx="136" cy="196" r="21"/>
+            <circle cx="136" cy="256" r="21"/>
+            <circle cx="136" cy="316" r="21"/>
+            <circle cx="136" cy="376" r="21"/>
+            <circle cx="196" cy="196" r="21"/>
+            <circle cx="256" cy="256" r="21"/>
+            <circle cx="316" cy="316" r="21"/>
+            <circle cx="376" cy="136" r="21"/>
+            <circle cx="376" cy="196" r="21"/>
+            <circle cx="376" cy="256" r="21"/>
+            <circle cx="376" cy="316" r="21"/>
+            <circle cx="376" cy="376" r="21"/>
+          </g>
+        </svg>
+    """.trimIndent()
+
+    private fun buildServiceWorkerJs(): String = """
+        const CACHE_NAME = 'netnot-pwa-v1';
+        const STATIC_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
+
+        self.addEventListener('install', function(event) {
+          event.waitUntil(
+            caches.open(CACHE_NAME).then(function(cache) {
+              return Promise.all(
+                STATIC_ASSETS.map(function(url) {
+                  return cache.add(url).catch(function() { return null; });
+                })
+              );
+            }).then(function() {
+              return self.skipWaiting();
+            })
+          );
+        });
+
+        self.addEventListener('activate', function(event) {
+          event.waitUntil(
+            caches.keys().then(function(keys) {
+              return Promise.all(
+                keys.filter(function(key) { return key !== CACHE_NAME; })
+                  .map(function(key) { return caches.delete(key); })
+              );
+            }).then(function() {
+              return self.clients.claim();
+            })
+          );
+        });
+
+        self.addEventListener('fetch', function(event) {
+          var req = event.request;
+          if (!req || req.method !== 'GET') return;
+          var url;
+          try {
+            url = new URL(req.url);
+          } catch (_) {
+            return;
+          }
+          if (url.origin !== self.location.origin) return;
+          if (url.pathname === '/sw.js') return;
+
+          // Network-first for API requests; keep encrypted blobs managed in IndexedDB.
+          if (url.pathname.indexOf('/api/') === 0) {
+            event.respondWith(fetch(req));
+            return;
+          }
+
+          // Network-first for app shell HTML with offline cache fallback.
+          if (url.pathname === '/' || url.pathname === '/index.html') {
+            event.respondWith(
+              fetch(req).then(function(res) {
+                if (res && res.ok) {
+                  var copy = res.clone();
+                  caches.open(CACHE_NAME).then(function(cache) {
+                    cache.put(req, copy).catch(function() {});
+                  });
+                }
+                return res;
+              }).catch(function() {
+                return caches.match(req).then(function(cached) {
+                  return cached || caches.match('/').then(function(r) { return r || caches.match('/index.html'); });
+                });
+              })
+            );
+            return;
+          }
+
+          // Cache-first for static assets (/manifest.webmanifest, /icon.svg, etc.).
+          event.respondWith(
+            caches.match(req).then(function(cached) {
+              if (cached) return cached;
+              return fetch(req).then(function(res) {
+                if (res && res.ok) {
+                  var copy = res.clone();
+                  caches.open(CACHE_NAME).then(function(cache) {
+                    cache.put(req, copy).catch(function() {});
+                  });
+                }
+                return res;
+              });
+            })
+          );
+        });
+    """.trimIndent()
 
     private fun writeHttpResponse(
         out: java.io.OutputStream,
