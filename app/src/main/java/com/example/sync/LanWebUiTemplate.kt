@@ -892,6 +892,17 @@ object LanWebUiTemplate {
   .md-check-row input { margin-top: 4px; accent-color: var(--accent); cursor: pointer; }
   .md-check-row.done span { text-decoration: line-through; color: var(--muted); }
   .md-empty { color: var(--dim); font-style: italic; font-size: 13.5px; }
+  .md-live {
+    min-height: 55vh;
+    outline: none;
+    cursor: text;
+    word-break: break-word;
+  }
+  .md-live:empty::before {
+    content: attr(data-placeholder);
+    color: var(--dim);
+    pointer-events: none;
+  }
 
   /* Right-Side Headings Outline Sidebar */
   .outline-pane {
@@ -1028,10 +1039,6 @@ object LanWebUiTemplate {
         <button class="icon-btn danger hidden" id="deleteBtn" title="Delete" onclick="deleteEditingItem()">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
         </button>
-        <div class="mode-toggle">
-          <button class="mode-btn active" id="modeEditBtn" type="button" onclick="setEditorMode('edit')">Edit</button>
-          <button class="mode-btn" id="modePreviewBtn" type="button" onclick="setEditorMode('preview')">Preview</button>
-        </div>
       </div>
       <div class="save-pill">
         <span class="dot ok" id="saveDot"></span>
@@ -1070,8 +1077,8 @@ object LanWebUiTemplate {
           <button type="button" class="slash-btn" onclick="applySlashBlock('`code`')">Code</button>
           <button type="button" class="slash-btn" onclick="applySlashBlock(':::cols\nLeft\n|||\nRight\n:::')">2-Col</button>
         </div>
-        <textarea class="body-input" id="newContent" placeholder="Start writing... (/ for blocks, Ctrl+B/I, Cmd+K to jump)" oninput="onContentInput()" onkeydown="onEditorKeyDown(event)"></textarea>
-        <div class="md-preview hidden" id="mdPreview"></div>
+        <textarea class="body-input hidden" id="newContent"></textarea>
+        <div class="md-preview md-live" id="mdLive" contenteditable="true" data-placeholder="Start writing... (# heading, - list, [] todo, Ctrl+B/I, ⌘K to jump)" oninput="onLiveInput()" onkeydown="onLiveKeyDown(event)"></div>
       </div>
     </div>
   </main>
@@ -2696,13 +2703,8 @@ function renderOutline(raw) {
     btn.textContent = h.text;
     btn.title = h.text;
     btn.onclick = () => {
-      if (editorMode === "edit") {
-        setEditorMode("preview");
-      }
-      setTimeout(() => {
-        const target = document.getElementById(h.id);
-        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 20);
+      const target = document.getElementById(h.id);
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
     };
     listEl.appendChild(btn);
   });
@@ -2778,59 +2780,156 @@ function renderMarkdownBlockLines(lines, startLineIdx, hdCounterRef) {
   return parts.join("");
 }
 
-function renderMarkdownPreview(raw) {
-  const box = document.getElementById("mdPreview");
-  if (!box) return;
-  const lines = String(raw || "").split(/\r?\n/);
-  const parts = [];
-  const hdRef = { count: 0 };
+let liveImageRefs = [];
 
-  let i = 0;
-  while (i < lines.length) {
-    if (lines[i].trim() === ":::cols") {
-      const start = i + 1;
-      let end = start;
-      while (end < lines.length && lines[end].trim() !== ":::") end++;
-      const blockLines = lines.slice(start, end);
-      const splitIdx = blockLines.findIndex(l => l.trim() === "|||");
-      if (splitIdx >= 0) {
-        const leftHtml = renderMarkdownBlockLines(blockLines.slice(0, splitIdx), start, hdRef);
-        const rightHtml = renderMarkdownBlockLines(blockLines.slice(splitIdx + 1), start + splitIdx + 1, hdRef);
-        parts.push('<div class="md-cols"><div class="md-col">' + leftHtml + '</div><div class="md-col">' + rightHtml + '</div></div>');
-      } else {
-        parts.push(renderMarkdownBlockLines(blockLines, start, hdRef));
-      }
-      i = end + 1;
-      continue;
-    }
-    let chunkEnd = i;
-    while (chunkEnd < lines.length && lines[chunkEnd].trim() !== ":::cols") chunkEnd++;
-    parts.push(renderMarkdownBlockLines(lines.slice(i, chunkEnd), i, hdRef));
-    i = chunkEnd;
-  }
-
-  const html = parts.join("");
-  box.innerHTML = html.trim() ? html : '<div class="md-empty">Empty note</div>';
+function extractImageRefsFromMarkdown(raw) {
+  const refs = [];
+  String(raw || "").split(/\r?\n/).forEach(line => {
+    const t = line.trim();
+    if (/^!\[[^\]]*\]\([^)]*\)$/.test(t)) refs.push(t);
+  });
+  return refs;
 }
 
-function setEditorMode(mode) {
-  editorMode = mode === "preview" ? "preview" : "edit";
-  const ta = document.getElementById("newContent");
-  const pv = document.getElementById("mdPreview");
-  const editBtn = document.getElementById("modeEditBtn");
-  const prevBtn = document.getElementById("modePreviewBtn");
-  if (editorMode === "preview") {
-    renderMarkdownPreview(ta.value);
-    ta.classList.add("hidden");
-    pv.classList.remove("hidden");
-    editBtn.classList.remove("active");
-    prevBtn.classList.add("active");
-  } else {
-    pv.classList.add("hidden");
-    ta.classList.remove("hidden");
-    editBtn.classList.add("active");
-    prevBtn.classList.remove("active");
+function serializeInlineNode(node) {
+  if (node.nodeType === 3) return node.nodeValue || "";
+  if (node.nodeType !== 1) return "";
+  const tag = node.tagName.toUpperCase();
+  const inner = Array.from(node.childNodes).map(serializeInlineNode).join("");
+  if (tag === "STRONG" || tag === "B") return inner ? ("**" + inner + "**") : "";
+  if (tag === "EM" || tag === "I") return inner ? ("*" + inner + "*") : "";
+  if (tag === "CODE") return inner ? ("`" + inner + "`") : "";
+  if (tag === "A") {
+    const href = node.getAttribute("href") || "";
+    return href ? ("[" + inner + "](" + href + ")") : inner;
   }
+  if (tag === "BR") return "\n";
+  return inner;
+}
+
+function serializeLiveDomToMarkdown() {
+  const live = document.getElementById("mdLive");
+  if (!live) return document.getElementById("newContent").value || "";
+  const lines = [];
+  Array.from(live.childNodes).forEach(node => {
+    if (node.nodeType === 3) {
+      const txt = (node.nodeValue || "").replace(/\u00a0/g, " ").trim();
+      if (txt) lines.push(txt);
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const tag = node.tagName.toUpperCase();
+    if (tag === "H1") lines.push("# " + serializeInlineNode(node).trim());
+    else if (tag === "H2") lines.push("## " + serializeInlineNode(node).trim());
+    else if (tag === "H3") lines.push("### " + serializeInlineNode(node).trim());
+    else if (tag === "BLOCKQUOTE") lines.push("> " + serializeInlineNode(node).trim());
+    else if (tag === "UL") {
+      Array.from(node.children).forEach(li => {
+        lines.push("- " + serializeInlineNode(li).trim());
+      });
+    } else if (node.classList && node.classList.contains("md-check-row")) {
+      const cb = node.querySelector('input[type="checkbox"]');
+      const sp = node.querySelector("span");
+      const mark = cb && cb.checked ? "x" : " ";
+      lines.push("- [" + mark + "] " + (sp ? serializeInlineNode(sp).trim() : ""));
+    } else {
+      const t = serializeInlineNode(node).replace(/\u00a0/g, " ");
+      if (t.trim() !== "") lines.push(t);
+    }
+  });
+  liveImageRefs.forEach(ref => lines.push(ref));
+  return lines.join("\n").trim();
+}
+
+function renderLiveFromMarkdown(raw) {
+  const live = document.getElementById("mdLive");
+  if (!live) return;
+  liveImageRefs = extractImageRefsFromMarkdown(raw);
+  const textOnly = String(raw || "")
+    .split(/\r?\n/)
+    .filter(l => !/^!\[[^\]]*\]\([^)]*\)$/.test(l.trim()))
+    .join("\n");
+  const lines = textOnly.split(/\r?\n/);
+  const hdRef = { count: 0 };
+  const html = renderMarkdownBlockLines(lines, 0, hdRef);
+  live.innerHTML = html;
+}
+
+function onLiveInput() {
+  const live = document.getElementById("mdLive");
+  if (!live) return;
+  const sel = window.getSelection();
+  if (sel && sel.rangeCount > 0 && sel.isCollapsed) {
+    const node = sel.anchorNode;
+    if (node && node.nodeType === 3) {
+      const txt = node.nodeValue || "";
+      const hm = txt.match(/^(#{1,3})\s(.+)$/);
+      const bm = txt.match(/^[-*]\s(.+)$/);
+      const bq = txt.match(/^>\s(.+)$/);
+      if (hm) {
+        const tag = "H" + hm[1].length;
+        const el = document.createElement(tag);
+        el.textContent = hm[2];
+        const parent = node.parentNode;
+        if (parent === live) live.replaceChild(el, node);
+        else if (parent && parent.parentNode === live) live.replaceChild(el, parent);
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        r.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      } else if (bm) {
+        const ul = document.createElement("ul");
+        const li = document.createElement("li");
+        li.textContent = bm[1];
+        ul.appendChild(li);
+        const parent = node.parentNode;
+        if (parent === live) live.replaceChild(ul, node);
+        else if (parent && parent.parentNode === live) live.replaceChild(ul, parent);
+        const r = document.createRange();
+        r.selectNodeContents(li);
+        r.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      } else if (bq) {
+        const el = document.createElement("blockquote");
+        el.textContent = bq[1];
+        const parent = node.parentNode;
+        if (parent === live) live.replaceChild(el, node);
+        else if (parent && parent.parentNode === live) live.replaceChild(el, parent);
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        r.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      }
+    }
+  }
+  const md = serializeLiveDomToMarkdown();
+  document.getElementById("newContent").value = md;
+  renderOutline(md);
+  scheduleAutoSave();
+}
+
+function onLiveKeyDown(ev) {
+  const mod = ev.metaKey || ev.ctrlKey;
+  if (mod && (ev.key === "b" || ev.key === "B")) {
+    ev.preventDefault();
+    document.execCommand("bold");
+    onLiveInput();
+  } else if (mod && (ev.key === "i" || ev.key === "I")) {
+    ev.preventDefault();
+    document.execCommand("italic");
+    onLiveInput();
+  }
+}
+
+function renderMarkdownPreview(raw) {
+  renderLiveFromMarkdown(raw);
+}
+
+function setEditorMode() {
+  // Always live editable preview — no separate Edit/Preview mode toggle.
 }
 
 function onContentInput() {
@@ -2929,7 +3028,6 @@ function renderCmdPalette() {
   const actions = [
     { label: "New Note", meta: "Action", run: () => { createNewNote(); } },
     { label: "New Task", meta: "Action", run: () => { setFilter("TASK", null); createNewNote(); } },
-    { label: "Toggle Edit / Preview", meta: "Action", run: () => { setEditorMode(editorMode === "edit" ? "preview" : "edit"); } },
     { label: "Sync Now", meta: "Action", run: () => { refreshBlobs(false); } }
   ];
   const matchedActions = actions.filter(a => !q || a.label.toLowerCase().includes(q));
@@ -3000,9 +3098,7 @@ function loadItemIntoEditor(item, openMobile) {
   updateEditorControls();
   renderEditorAttachments(item);
   renderOutline(item.content || "");
-  if (editorMode === "preview") {
-    renderMarkdownPreview(item.content || "");
-  }
+  renderLiveFromMarkdown(item.content || "");
   renderNotes();
   setSyncVisual(true, "Saved");
   if (openMobile) document.getElementById("vaultArea").classList.add("mobile-editing");
@@ -3019,7 +3115,7 @@ function createNewNote() {
   updateEditorControls();
   renderEditorAttachments(null);
   renderOutline("");
-  setEditorMode("edit");
+  renderLiveFromMarkdown("");
   renderNotes();
   setSyncVisual(true, "New note");
   document.getElementById("vaultArea").classList.add("mobile-editing");

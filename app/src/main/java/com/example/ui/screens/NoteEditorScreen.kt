@@ -790,14 +790,11 @@ fun NoteEditorScreen(
                     }
                 }
 
-                // Center Title Pill (tap toggles Read / Edit preview)
+                // Center Note Status Pill (always live-editing — no Edit/Preview mode toggle)
                 Surface(
-                    onClick = {
-                        viewMode = if (viewMode == EditorViewMode.BLOCKS) EditorViewMode.PREVIEW else EditorViewMode.BLOCKS
-                    },
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("editor_preview_toggle"),
+                        .testTag("editor_header_pill"),
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surface
                 ) {
@@ -808,16 +805,10 @@ fun NoteEditorScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = if (viewMode == EditorViewMode.BLOCKS) Icons.Filled.Edit else Icons.Filled.Visibility,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
                         Text(
-                            text = if (viewMode == EditorViewMode.BLOCKS) "Edit" else "Preview",
+                            text = if (isSavingNow) "Saving..." else "Note",
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -1751,8 +1742,11 @@ private fun InlineImageBlock(
         Image(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = "Note image",
-            contentScale = ContentScale.FillWidth,
-            modifier = Modifier.fillMaxWidth()
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 220.dp)
+                .background(MaterialTheme.colorScheme.surface)
         )
         if (showActions) {
             Row(
