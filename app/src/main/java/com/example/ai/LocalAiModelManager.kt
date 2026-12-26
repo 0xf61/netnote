@@ -6,6 +6,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,8 +16,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicLong
 
 enum class LocalAiModelFormat {
     BUILTIN,
@@ -243,7 +248,8 @@ class LocalAiModelManager(
             val finalFile = File(modelsDir, spec.fileName)
             var conn: HttpURLConnection? = null
             try {
-                conn = openFollowingRedirects(spec.downloadUrl)
+                val resolvedUrl = resolveRedirectUrl(spec.downloadUrl)
+                conn = openUrlConnection(resolvedUrl)
                 val code = conn.responseCode
                 if (code !in 200..299) {
                     throw IllegalStateException("Sunucu yanıtı: HTTP $code")
@@ -251,32 +257,46 @@ class LocalAiModelManager(
                 val contentLength = conn.contentLengthLong.takeIf { it > 0L }
                     ?: (spec.expectedSizeMb * 1024L * 1024L)
                 val totalMb = contentLength / (1024f * 1024f)
+                val acceptRanges = conn.getHeaderField("Accept-Ranges")
+                    ?.contains("bytes", ignoreCase = true) == true
 
-                conn.inputStream.use { input ->
-                    FileOutputStream(tempFile).use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        var downloaded = 0L
-                        var lastUiUpdate = 0L
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            output.write(buffer, 0, read)
-                            downloaded += read
-                            val now = System.currentTimeMillis()
-                            if (now - lastUiUpdate > 200L) {
-                                lastUiUpdate = now
-                                val pct = (downloaded.toFloat() / contentLength.toFloat()).coerceIn(0f, 0.99f)
-                                updateModel(modelId) {
-                                    it.copy(
-                                        status = ModelDownloadStatus.DOWNLOADING,
-                                        progress = pct,
-                                        downloadedMb = downloaded / (1024f * 1024f),
-                                        totalMb = totalMb
-                                    )
+                if (acceptRanges && conn.contentLengthLong >= 10L * 1024L * 1024L) {
+                    conn.disconnect()
+                    conn = null
+                    downloadParallelChunks(
+                        modelId = modelId,
+                        urlStr = resolvedUrl,
+                        tempFile = tempFile,
+                        contentLength = contentLength,
+                        totalMb = totalMb
+                    )
+                } else {
+                    conn.inputStream.use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            val buffer = ByteArray(512 * 1024)
+                            var downloaded = 0L
+                            var lastUiUpdate = 0L
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                output.write(buffer, 0, read)
+                                downloaded += read
+                                val now = System.currentTimeMillis()
+                                if (now - lastUiUpdate > 200L) {
+                                    lastUiUpdate = now
+                                    val pct = (downloaded.toFloat() / contentLength.toFloat()).coerceIn(0f, 0.99f)
+                                    updateModel(modelId) {
+                                        it.copy(
+                                            status = ModelDownloadStatus.DOWNLOADING,
+                                            progress = pct,
+                                            downloadedMb = downloaded / (1024f * 1024f),
+                                            totalMb = totalMb
+                                        )
+                                    }
                                 }
                             }
+                            output.flush()
                         }
-                        output.flush()
                     }
                 }
 
@@ -466,25 +486,94 @@ class LocalAiModelManager(
         }
     }
 
-    private fun openFollowingRedirects(urlStr: String, maxHops: Int = 6): HttpURLConnection {
+    private suspend fun downloadParallelChunks(
+        modelId: String,
+        urlStr: String,
+        tempFile: File,
+        contentLength: Long,
+        totalMb: Float,
+        chunks: Int = 4
+    ) = coroutineScope {
+        RandomAccessFile(tempFile, "rw").use { raf ->
+            raf.setLength(contentLength)
+        }
+        val totalDownloaded = AtomicLong(0L)
+        val lastUiUpdate = AtomicLong(0L)
+        val chunkSize = contentLength / chunks
+
+        val jobs = (0 until chunks).map { index ->
+            val start = index * chunkSize
+            val end = if (index == chunks - 1) contentLength - 1L else (start + chunkSize - 1L)
+            async(Dispatchers.IO) {
+                var rangeConn: HttpURLConnection? = null
+                try {
+                    rangeConn = openUrlConnection(urlStr).apply {
+                        setRequestProperty("Range", "bytes=$start-$end")
+                    }
+                    val code = rangeConn.responseCode
+                    if (code != HttpURLConnection.HTTP_PARTIAL && code != HttpURLConnection.HTTP_OK) {
+                        throw IllegalStateException("Range yanıtı: HTTP $code")
+                    }
+                    rangeConn.inputStream.use { input ->
+                        RandomAccessFile(tempFile, "rw").use { raf ->
+                            raf.seek(start)
+                            val buffer = ByteArray(512 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                raf.write(buffer, 0, read)
+                                val total = totalDownloaded.addAndGet(read.toLong())
+                                val now = System.currentTimeMillis()
+                                val prev = lastUiUpdate.get()
+                                if (now - prev > 200L && lastUiUpdate.compareAndSet(prev, now)) {
+                                    val pct = (total.toFloat() / contentLength.toFloat()).coerceIn(0f, 0.99f)
+                                    updateModel(modelId) {
+                                        it.copy(
+                                            status = ModelDownloadStatus.DOWNLOADING,
+                                            progress = pct,
+                                            downloadedMb = total / (1024f * 1024f),
+                                            totalMb = totalMb
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    rangeConn?.disconnect()
+                }
+            }
+        }
+        jobs.awaitAll()
+    }
+
+    private fun resolveRedirectUrl(urlStr: String, maxHops: Int = 6): String {
         var currentUrl = urlStr
         repeat(maxHops) {
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20_000
-                readTimeout = 45_000
-                instanceFollowRedirects = false
-                setRequestProperty("User-Agent", "NetNot-Android/3.2")
-            }
+            val conn = openUrlConnection(currentUrl)
             val code = conn.responseCode
             if (code in listOf(301, 302, 303, 307, 308)) {
-                val loc = conn.getHeaderField("Location") ?: return conn
+                val loc = conn.getHeaderField("Location") ?: run {
+                    conn.disconnect()
+                    return currentUrl
+                }
                 conn.disconnect()
                 currentUrl = URL(URL(currentUrl), loc).toString()
             } else {
-                return conn
+                conn.disconnect()
+                return currentUrl
             }
         }
-        error("Çok fazla yönlendirme")
+        return currentUrl
+    }
+
+    private fun openUrlConnection(urlStr: String): HttpURLConnection {
+        return (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20_000
+            readTimeout = 45_000
+            instanceFollowRedirects = false
+            setRequestProperty("User-Agent", "NetNot-Android/3.2")
+        }
     }
 
     private fun updateModel(modelId: String, transform: (LocalAiModelRuntime) -> LocalAiModelRuntime) {

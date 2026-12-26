@@ -1249,6 +1249,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         ocrText: String = "",
         objectTags: List<String> = emptyList()
     ) {
+        val sourceImage = _annotatorSourceImageFile.value
         _showScreenshotAnnotator.value = false
         _annotatorSourceImageFile.value = null
         val activeEdit = _editingItem.value
@@ -1258,16 +1259,35 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         if (activeEdit != null) {
             val latestBase = activeItemsFlow.value.firstOrNull { it.id == activeEdit.id } ?: activeEdit
             val inlineImg = "![image]($savedFileName)"
-            val appended = buildString {
-                if (latestBase.content.isNotBlank()) {
-                    appendLine(latestBase.content.trimEnd())
+            val isEditingExistingImage = !sourceImage.isNullOrBlank() && (
+                latestBase.imageFileName == sourceImage ||
+                    latestBase.content.contains("![image]($sourceImage)")
+                )
+            val appended = when {
+                isEditingExistingImage && latestBase.content.contains("![image]($sourceImage)") -> {
+                    latestBase.content.replace("![image]($sourceImage)", inlineImg).trim()
                 }
-                append(inlineImg)
-                if (cleanCaption.isNotBlank()) {
-                    appendLine()
-                    append(cleanCaption)
+                isEditingExistingImage -> {
+                    // Image is already rendered via imageFileName; avoid appending a duplicate inline image block
+                    if (cleanCaption.isNotBlank() && !latestBase.content.contains(cleanCaption)) {
+                        listOf(latestBase.content.trimEnd(), cleanCaption).filter { it.isNotBlank() }.joinToString("\n").trim()
+                    } else {
+                        latestBase.content.trim()
+                    }
                 }
-            }.trim()
+                else -> {
+                    buildString {
+                        if (latestBase.content.isNotBlank()) {
+                            appendLine(latestBase.content.trimEnd())
+                        }
+                        append(inlineImg)
+                        if (cleanCaption.isNotBlank()) {
+                            appendLine()
+                            append(cleanCaption)
+                        }
+                    }.trim()
+                }
+            }
             val combinedOcr = listOf(latestBase.ocrText.orEmpty().trim(), cleanOcr)
                 .filter { it.isNotBlank() }
                 .distinct()
