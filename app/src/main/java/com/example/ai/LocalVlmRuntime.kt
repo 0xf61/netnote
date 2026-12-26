@@ -193,7 +193,7 @@ object LocalVlmRuntime {
         }
     }
 
-    private fun buildStructuredVisionPrompt(ocrText: String, userNote: String): String {
+    internal fun buildStructuredVisionPrompt(ocrText: String, userNote: String): String {
         val clippedOcr = ocrText.trim().take(700)
         val clippedNote = userNote.trim().take(300)
         return buildString {

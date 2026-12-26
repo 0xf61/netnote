@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -51,6 +54,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -60,6 +64,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -182,6 +187,7 @@ fun formatEssentialTaskDate(dueMillis: Long?, trLocale: Locale): Pair<String, Bo
  * 4. Structured bullet-by-bullet DETAILS card
  * 5. Linked TASKS row at bottom (square checkbox + smart task title + date/time -> taps into Task Detail)
  */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EssentialNoteDetailScreen(
     item: VaultItem,
@@ -199,14 +205,26 @@ fun EssentialNoteDetailScreen(
     onDelete: () -> Unit,
     hasLocalVlm: Boolean = false,
     onOpenAiSettings: () -> Unit = {},
-    onReanalyzeWithVlm: () -> Unit = {}
+    onReanalyzeWithVlm: () -> Unit = {},
+    allAvailableCollections: List<String> = emptyList(),
+    onUpdateCollections: (List<String>) -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val haptics = LocalHapticFeedback.current
     val trLocale = remember { Locale.forLanguageTag("tr") }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showCollectionsSheet by remember { mutableStateOf(false) }
+    var newCollectionDraft by remember { mutableStateOf("") }
     var copiedKeyRecently by remember(item.id) { mutableStateOf(false) }
+
+    val itemCollections = remember(item.tags) {
+        item.tags
+            .filter { it.startsWith("koleksiyon:", ignoreCase = true) }
+            .map { it.substringAfter(":").trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase(trLocale) }
+    }
 
     LaunchedEffect(copiedKeyRecently) {
         if (copiedKeyRecently) {
@@ -775,6 +793,93 @@ fun EssentialNoteDetailScreen(
                     }
                 }
 
+                // 5c. Collections Section (existing koleksiyon:* chips + "+ Koleksiyona ekle" sheet)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("note_detail_collections_card"),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "KOLEKSİYONLAR",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                letterSpacing = 1.8.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.5.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            itemCollections.forEach { colName ->
+                                Surface(
+                                    onClick = { showCollectionsSheet = true },
+                                    modifier = Modifier.testTag("note_detail_collection_chip_$colName"),
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Folder,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = colName,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                onClick = { showCollectionsSheet = true },
+                                modifier = Modifier.testTag("note_detail_add_collection_btn"),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.background,
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Add,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Koleksiyona ekle",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // 6. Linked Tasks Card (ONLY shown if this item is genuinely a Task; quiet pill for plain reference Notes)
                 if (showLinkedTask) {
                     Surface(
@@ -902,6 +1007,142 @@ fun EssentialNoteDetailScreen(
                 }
 
                 Spacer(modifier = Modifier.height(28.dp))
+            }
+        }
+    }
+
+    if (showCollectionsSheet) {
+        val draftSelection = remember(showCollectionsSheet, itemCollections) {
+            mutableStateOf(itemCollections.toSet())
+        }
+        val knownCollections = remember(allAvailableCollections, itemCollections, draftSelection.value) {
+            (allAvailableCollections + itemCollections + draftSelection.value)
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase(trLocale) }
+                .sortedBy { it.lowercase(trLocale) }
+        }
+
+        ModalBottomSheet(
+            onDismissRequest = { showCollectionsSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = "Koleksiyonlar",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = newCollectionDraft,
+                        onValueChange = { newCollectionDraft = it },
+                        placeholder = { Text("Yeni koleksiyon adı") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("collection_new_input")
+                    )
+                    Button(
+                        onClick = {
+                            val clean = newCollectionDraft.trim().replaceFirst(Regex("^koleksiyon:", RegexOption.IGNORE_CASE), "").trim()
+                            if (clean.isNotBlank()) {
+                                val existingMatch = draftSelection.value.firstOrNull { it.equals(clean, ignoreCase = true) }
+                                if (existingMatch == null) {
+                                    draftSelection.value = draftSelection.value + clean
+                                }
+                                newCollectionDraft = ""
+                            }
+                        },
+                        enabled = newCollectionDraft.isNotBlank(),
+                        modifier = Modifier.testTag("collection_add_new_btn")
+                    ) {
+                        Text("Ekle")
+                    }
+                }
+
+                if (knownCollections.isEmpty()) {
+                    Text(
+                        text = "Henüz koleksiyon yok. Yukarıdan yeni bir koleksiyon oluştur.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        knownCollections.forEach { name ->
+                            val isSelected = draftSelection.value.any { it.equals(name, ignoreCase = true) }
+                            Surface(
+                                onClick = {
+                                    draftSelection.value = if (isSelected) {
+                                        draftSelection.value.filterNot { it.equals(name, ignoreCase = true) }.toSet()
+                                    } else {
+                                        draftSelection.value + name
+                                    }
+                                },
+                                shape = CircleShape,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background,
+                                border = if (isSelected) null else BorderStroke(
+                                    0.75.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .padding(horizontal = 13.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSelected) Icons.Filled.Check else Icons.Filled.Folder,
+                                        contentDescription = null,
+                                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { showCollectionsSheet = false }) {
+                        Text("İptal")
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            onUpdateCollections(draftSelection.value.toList())
+                            showCollectionsSheet = false
+                        },
+                        modifier = Modifier.testTag("collection_save_btn")
+                    ) {
+                        Text("Kaydet")
+                    }
+                }
             }
         }
     }

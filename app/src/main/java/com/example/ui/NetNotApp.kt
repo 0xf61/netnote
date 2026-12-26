@@ -33,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.Screenshot
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Lan
 import androidx.compose.material.icons.outlined.Lock
@@ -89,6 +91,7 @@ import com.example.model.AppThemeMode
 import com.example.model.PERSONAL_SPACE_ID
 import com.example.model.VaultItemType
 import com.example.ui.components.DotMatrixBackdrop
+import com.example.ui.screens.AskNetNotScreen
 import com.example.ui.screens.AttachmentImageHelper
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.EssentialNoteDetailScreen
@@ -248,6 +251,16 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                     }
                 }
 
+                val availableCollections = remember(uiState.allItems) {
+                    uiState.allItems
+                        .flatMap { it.tags }
+                        .filter { it.startsWith("koleksiyon:", ignoreCase = true) }
+                        .map { it.substringAfter(":").trim() }
+                        .filter { it.isNotBlank() }
+                        .distinctBy { it.lowercase() }
+                        .sorted()
+                }
+
                 when (uiState.detailMode) {
                     ItemDetailMode.NOTE_DETAIL -> EssentialNoteDetailScreen(
                         item = editing,
@@ -263,14 +276,16 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                         onOpenScreenshotAnnotator = viewModel::openScreenshotAnnotator,
                         onToggleAudioPlayback = viewModel.voiceManager::togglePlayback,
                         onDelete = { viewModel.deleteItem(editing) },
-                        hasLocalVlm = localAiModels.any {
+                        hasLocalVlm = uiState.settings.remoteAiConfig.isConfigured || localAiModels.any {
                             it.spec.supportsVision && it.status == com.example.ai.ModelDownloadStatus.DOWNLOADED
                         },
                         onOpenAiSettings = {
                             viewModel.closeEditor()
                             viewModel.selectDestination(MainDestination.VAULT)
                         },
-                        onReanalyzeWithVlm = { viewModel.reanalyzeItemWithLocalVlm(editing) }
+                        onReanalyzeWithVlm = { viewModel.reanalyzeItemWithLocalVlm(editing) },
+                        allAvailableCollections = availableCollections,
+                        onUpdateCollections = { cols -> viewModel.updateItemCollections(editing, cols) }
                     )
 
                     ItemDetailMode.TASK_DETAIL -> EssentialTaskDetailScreen(
@@ -429,6 +444,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                             ) {
                                                 Text(
                                                     text = when (uiState.activeDestination) {
+                                                        MainDestination.ASK -> "Notlarına Sor"
                                                         MainDestination.CALENDAR -> "Takvim"
                                                         MainDestination.SYNC -> "Eşitleme"
                                                         MainDestination.VAULT -> "Ayarlar"
@@ -479,6 +495,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                             onOpenCalendarShortcut = { viewModel.selectDestination(MainDestination.CALENDAR) },
                                             onOpenSyncShortcut = { viewModel.selectDestination(MainDestination.SYNC) },
                                             onOpenVaultShortcut = { viewModel.selectDestination(MainDestination.VAULT) },
+                                            onOpenAskNetNot = { viewModel.selectDestination(MainDestination.ASK) },
                                             onRequestSystemScreenshot = requestSystemScreenshot,
                                             onOpenScreenshotAnnotator = { viewModel.openScreenshotAnnotator(null) },
                                             onCaptureClipboard = viewModel::captureFromClipboard,
@@ -506,6 +523,20 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                             },
                                             onOpenVoiceCapture = viewModel::openVoiceCaptureSheet,
                                             onPageChanged = { page -> homePagerPage = page },
+                                            modifier = Modifier.weight(1f)
+                                        )
+
+                                        MainDestination.ASK -> AskNetNotScreen(
+                                            allItems = uiState.spaceScopedItems,
+                                            remoteConfig = uiState.settings.remoteAiConfig,
+                                            onOpenItem = { item ->
+                                                if (item.isTaskNote && !item.hasImageAttachment && item.userNoteText.isBlank()) {
+                                                    viewModel.openTaskDetail(item)
+                                                } else {
+                                                    viewModel.openNoteDetail(item)
+                                                }
+                                            },
+                                            onOpenAiSettings = { viewModel.selectDestination(MainDestination.VAULT) },
                                             modifier = Modifier.weight(1f)
                                         )
 
@@ -566,6 +597,8 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                             onCancelAiDownload = viewModel::cancelLocalAiDownload,
                                             onDeleteAiModel = viewModel::deleteLocalAiModel,
                                             onSelectAiModel = viewModel::selectLocalAiModel,
+                                            onSaveRemoteAiConfig = viewModel::saveRemoteAiConfig,
+                                            onTestRemoteAiConnection = viewModel::testRemoteAiConnection,
                                             onWidgetPrivacyMaskChange = viewModel::setWidgetPrivacyMask,
                                             onDeviceAliasChange = viewModel::setDeviceAlias,
                                             onOpenSpaceManager = viewModel::openSpaceManagerSheet,
@@ -679,12 +712,14 @@ private fun NetNotLeftProfileDrawer(
                 val selected = uiState.activeDestination == dest
                 val titleText = when (dest) {
                     MainDestination.NOTES -> "Notlar"
+                    MainDestination.ASK -> "Notlarına Sor"
                     MainDestination.CALENDAR -> "Takvim"
                     MainDestination.SYNC -> "LAN Sync & Web"
                     MainDestination.VAULT -> "Kasa & Ayarlar"
                 }
                 val subtitleText = when (dest) {
                     MainDestination.NOTES -> null
+                    MainDestination.ASK -> "AI Sohbet · RAG & Haftalık Özet"
                     MainDestination.CALENDAR -> null
                     MainDestination.SYNC -> "P2P Eşitleme & LAN Web Paylaşımı"
                     MainDestination.VAULT -> "Vault, Yerel AI & Güç Tuşu"
@@ -904,6 +939,7 @@ private fun NetNotLeftProfileDrawer(
 
 private fun destinationIcon(dest: MainDestination, selected: Boolean) = when (dest) {
     MainDestination.NOTES -> if (selected) Icons.Filled.Notes else Icons.Outlined.Notes
+    MainDestination.ASK -> if (selected) Icons.Filled.AutoAwesome else Icons.Outlined.AutoAwesome
     MainDestination.CALENDAR -> if (selected) Icons.Filled.CalendarMonth else Icons.Outlined.CalendarMonth
     MainDestination.SYNC -> if (selected) Icons.Filled.Lan else Icons.Outlined.Lan
     MainDestination.VAULT -> if (selected) Icons.Filled.Lock else Icons.Outlined.Lock

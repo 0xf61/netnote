@@ -19,6 +19,29 @@ import java.util.UUID
 
 private val Context.netNotDataStore: DataStore<Preferences> by preferencesDataStore(name = "netnot_vault_prefs")
 
+enum class RemoteAiProvider(
+    val labelTr: String,
+    val defaultBaseUrl: String,
+    val defaultModel: String
+) {
+    NONE("Kapalı", "", ""),
+    OLLAMA("Ollama", "http://192.168.1.100:11434", "llava:latest"),
+    OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "google/gemini-2.0-flash-001"),
+    OPENAI_COMPATIBLE("OpenAI Uyumlu", "https://api.openai.com/v1", "gpt-4o-mini")
+}
+
+data class RemoteAiConfig(
+    val provider: RemoteAiProvider = RemoteAiProvider.NONE,
+    val baseUrl: String = "",
+    val apiKey: String = "",
+    val modelName: String = ""
+) {
+    val isConfigured: Boolean
+        get() = provider != RemoteAiProvider.NONE &&
+            baseUrl.isNotBlank() &&
+            modelName.isNotBlank()
+}
+
 data class NetNotSettings(
     val sealedRecoveryPhrase: String? = null,
     val vaultBackupConfirmed: Boolean = false,
@@ -41,6 +64,7 @@ data class NetNotSettings(
     val essentialDoublePressAction: EssentialKeyAction = EssentialKeyAction.QUICK_NOTE,
     val essentialLongPressAction: EssentialKeyAction = EssentialKeyAction.VOICE_CAPTURE,
     val activeLocalAiModelId: String = "builtin-heuristic",
+    val remoteAiConfig: RemoteAiConfig = RemoteAiConfig(),
     val widgetPrivacyMask: Boolean = false,
     val lastSyncTimestamp: Long = 0L,
     val deviceAlias: String = android.os.Build.MODEL ?: "NetNot-Device",
@@ -72,6 +96,10 @@ class VaultPreferences(private val context: Context) {
         val ESSENTIAL_DOUBLE_ACTION = stringPreferencesKey("essential_double_action")
         val ESSENTIAL_LONG_ACTION = stringPreferencesKey("essential_long_action")
         val ACTIVE_LOCAL_AI_MODEL = stringPreferencesKey("active_local_ai_model")
+        val REMOTE_AI_PROVIDER = stringPreferencesKey("remote_ai_provider")
+        val REMOTE_AI_BASE_URL = stringPreferencesKey("remote_ai_base_url")
+        val REMOTE_AI_API_KEY = stringPreferencesKey("remote_ai_api_key")
+        val REMOTE_AI_MODEL_NAME = stringPreferencesKey("remote_ai_model_name")
         val WIDGET_PRIVACY_MASK = booleanPreferencesKey("widget_privacy_mask")
         val LAST_SYNC_TS = longPreferencesKey("last_sync_ts")
         val DEVICE_ALIAS = stringPreferencesKey("device_alias")
@@ -116,6 +144,14 @@ class VaultPreferences(private val context: Context) {
                 )
             }.getOrDefault(EssentialKeyAction.VOICE_CAPTURE),
             activeLocalAiModelId = prefs[Keys.ACTIVE_LOCAL_AI_MODEL] ?: "builtin-heuristic",
+            remoteAiConfig = RemoteAiConfig(
+                provider = runCatching {
+                    RemoteAiProvider.valueOf(prefs[Keys.REMOTE_AI_PROVIDER] ?: RemoteAiProvider.NONE.name)
+                }.getOrDefault(RemoteAiProvider.NONE),
+                baseUrl = prefs[Keys.REMOTE_AI_BASE_URL] ?: "",
+                apiKey = prefs[Keys.REMOTE_AI_API_KEY] ?: "",
+                modelName = prefs[Keys.REMOTE_AI_MODEL_NAME] ?: ""
+            ),
             widgetPrivacyMask = prefs[Keys.WIDGET_PRIVACY_MASK] ?: false,
             lastSyncTimestamp = prefs[Keys.LAST_SYNC_TS] ?: 0L,
             deviceAlias = prefs[Keys.DEVICE_ALIAS] ?: (android.os.Build.MODEL ?: "NetNot-Device"),
@@ -222,6 +258,15 @@ class VaultPreferences(private val context: Context) {
 
     suspend fun setActiveLocalAiModelId(modelId: String) {
         context.netNotDataStore.edit { it[Keys.ACTIVE_LOCAL_AI_MODEL] = modelId }
+    }
+
+    suspend fun saveRemoteAiConfig(config: RemoteAiConfig) {
+        context.netNotDataStore.edit { prefs ->
+            prefs[Keys.REMOTE_AI_PROVIDER] = config.provider.name
+            prefs[Keys.REMOTE_AI_BASE_URL] = config.baseUrl.trim()
+            prefs[Keys.REMOTE_AI_API_KEY] = config.apiKey.trim()
+            prefs[Keys.REMOTE_AI_MODEL_NAME] = config.modelName.trim()
+        }
     }
 
     suspend fun setWidgetPrivacyMask(masked: Boolean) {

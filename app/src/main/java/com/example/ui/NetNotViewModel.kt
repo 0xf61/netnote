@@ -16,6 +16,7 @@ import com.example.ai.LocalAiEngine
 import com.example.ai.LocalAiModelManager
 import com.example.ai.LocalAiModelRuntime
 import com.example.ai.LocalVlmRuntime
+import com.example.ai.RemoteVisionAiClient
 import com.example.ai.StructuredAiPipeline
 import com.example.audio.AudioPlaybackState
 import com.example.audio.VoiceCaptureManager
@@ -27,6 +28,7 @@ import com.example.data.VaultBackupManager
 import com.example.data.VaultRepository
 import com.example.data.local.NetNotDatabase
 import com.example.data.local.NetNotSettings
+import com.example.data.local.RemoteAiConfig
 import com.example.data.local.VaultPreferences
 import com.example.model.AppThemeMode
 import com.example.model.CalendarVisibility
@@ -54,6 +56,7 @@ import java.util.Calendar
 
 enum class MainDestination(val label: String) {
     NOTES("NOTLAR"),
+    ASK("NOTLARINA SOR"),
     CALENDAR("TAKVİM"),
     SYNC("P2P & AĞ"),
     VAULT("KASA")
@@ -768,7 +771,8 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                 sourceItem = sourceItem,
                 existingItems = activeItemsFlow.value,
                 knownOcrText = knownOcrText,
-                allowAutoTaskPromotion = allowAutoTaskPromotion
+                allowAutoTaskPromotion = allowAutoTaskPromotion,
+                remoteConfig = settingsFlow.value.remoteAiConfig
             )
             val updated = outcome?.createdTask
             if (updated != null && _editingItem.value?.id == updated.id) {
@@ -780,11 +784,18 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
 
     fun reanalyzeItemWithLocalVlm(item: VaultItem) {
         val context = getApplication<Application>()
-        if (!LocalAiModelManager.hasAnyDownloadedVisionModel(context)) {
-            showMessage("Önce Ayarlar → Yerel AI bölümünden bir VLM (.task) modeli indirin veya içe aktarın")
+        val remoteConfig = settingsFlow.value.remoteAiConfig
+        if (!remoteConfig.isConfigured && !LocalAiModelManager.hasAnyDownloadedVisionModel(context)) {
+            showMessage("Önce Ayarlar → Yerel AI veya Harici Vision AI yapılandırın")
             return
         }
-        showMessage("Yerel VLM görseli analiz ediyor...")
+        showMessage(
+            if (remoteConfig.isConfigured) {
+                "Harici Vision AI görseli analiz ediyor..."
+            } else {
+                "Yerel VLM görseli analiz ediyor..."
+            }
+        )
         viewModelScope.launch(Dispatchers.Default) {
             val latest = activeItemsFlow.value.firstOrNull { it.id == item.id } ?: item
             val outcome = StructuredAiPipeline.processSavedItemInBackground(
@@ -794,7 +805,8 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                 existingItems = activeItemsFlow.value,
                 knownOcrText = latest.ocrText.orEmpty(),
                 allowAutoTaskPromotion = false,
-                forceRunLocalVlm = true
+                forceRunLocalVlm = true,
+                remoteConfig = remoteConfig
             )
             val updated = outcome?.createdTask
             if (updated != null && _editingItem.value?.id == updated.id) {
@@ -802,15 +814,37 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             }
             when {
                 outcome?.usedLocalVlm == true -> {
-                    showMessage(outcome.userNotice ?: "Yerel VLM görsel analizi tamamlandı")
+                    showMessage(outcome.userNotice ?: "Görsel AI analizi tamamlandı")
                 }
                 !LocalVlmRuntime.hasSufficientMemoryForVlm(context) -> {
                     showMessage("Cihaz belleği yerel VLM için yetersiz; çevrimdışı OCR özeti korundu")
                 }
                 else -> {
-                    showMessage("Yerel VLM çalıştırılamadı; çevrimdışı OCR analizi korundu")
+                    showMessage("Vision AI çalıştırılamadı; çevrimdışı OCR analizi korundu")
                 }
             }
+        }
+    }
+
+    fun updateItemCollections(item: VaultItem, collections: List<String>) {
+        viewModelScope.launch {
+            val latest = activeItemsFlow.value.firstOrNull { it.id == item.id } ?: item
+            val nonCollectionTags = latest.tags.filterNot {
+                it.startsWith("koleksiyon:", ignoreCase = true)
+            }
+            val collectionTags = collections
+                .map { it.trim().removePrefix("koleksiyon:").trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase() }
+                .map { "koleksiyon:$it" }
+            val updated = latest.copy(
+                tags = (nonCollectionTags + collectionTags).distinct()
+            )
+            val saved = repository.saveItem(updated)
+            if (_editingItem.value?.id == saved.id) {
+                _editingItem.value = saved
+            }
+            showMessage("Koleksiyonlar güncellendi")
         }
     }
 
@@ -1144,8 +1178,32 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun activeAiModelDisplayName(): String {
+        val remote = settingsFlow.value.remoteAiConfig
+        if (remote.isConfigured) {
+            return "${remote.provider.labelTr}: ${remote.modelName.trim()}"
+        }
         val id = settingsFlow.value.activeLocalAiModelId
         return LocalAiModelManager.catalog.firstOrNull { it.id == id }?.name ?: "NetNot Yerleşik NLP"
+    }
+
+    // --- Remote Vision AI (Ollama / OpenRouter / OpenAI-Compatible) ---
+
+    fun saveRemoteAiConfig(config: RemoteAiConfig) {
+        viewModelScope.launch {
+            preferences.saveRemoteAiConfig(config)
+            if (config.isConfigured) {
+                showMessage("Harici Vision AI kaydedildi: ${config.provider.labelTr} (${config.modelName.trim()})")
+            } else {
+                showMessage("Harici Vision AI kapatıldı")
+            }
+        }
+    }
+
+    fun testRemoteAiConnection(config: RemoteAiConfig, onResult: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            val result = RemoteVisionAiClient.testConnection(config)
+            onResult(result)
+        }
     }
 
     // --- Profile & View Preferences ---

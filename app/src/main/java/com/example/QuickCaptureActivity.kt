@@ -428,11 +428,15 @@ class QuickCaptureActivity : ComponentActivity() {
                 isAnalyzingImage = true
                 val activeSource = sourceApp
                 if (bmp != null) {
+                    val activeRemoteConfig = withContext(Dispatchers.IO) {
+                        runCatching { preferences.getCurrentSettings().remoteAiConfig }.getOrNull()
+                    }
                     val analysis = withContext(Dispatchers.Default) {
                         LocalVisionAiEngine.analyzeBitmap(
                             bitmap = bmp,
                             sourceAppName = activeSource?.displayName,
-                            sourceAppPackage = activeSource?.packageName
+                            sourceAppPackage = activeSource?.packageName,
+                            remoteConfig = activeRemoteConfig
                         )
                     }
                     val combinedText = listOf(analysis.extractedText, assistScreenText)
@@ -811,6 +815,7 @@ class QuickCaptureActivity : ComponentActivity() {
         allowAutoTaskPromotion: Boolean = true
     ) {
         val existing = runCatching { repository.activeItemsFlow.first() }.getOrDefault(emptyList())
+        val activeRemoteConfig = runCatching { preferences.getCurrentSettings().remoteAiConfig }.getOrNull()
         val outcome = StructuredAiPipeline.processSavedItemInBackground(
             context = applicationContext,
             repository = repository,
@@ -818,7 +823,8 @@ class QuickCaptureActivity : ComponentActivity() {
             existingItems = existing,
             knownOcrText = ocrText,
             forceCalendarSync = true,
-            allowAutoTaskPromotion = allowAutoTaskPromotion
+            allowAutoTaskPromotion = allowAutoTaskPromotion,
+            remoteConfig = activeRemoteConfig
         )
         val toastMsg = outcome?.userNotice ?: if (saved.isTaskNote) "Görev olarak kaydedildi" else "Not olarak kaydedildi"
         withContext(Dispatchers.Main) {

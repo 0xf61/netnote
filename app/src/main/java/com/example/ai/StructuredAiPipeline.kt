@@ -5,6 +5,7 @@ import com.example.calendar.LocalCalendarSyncManager
 import com.example.capture.SourceAppCategory
 import com.example.capture.SourceAppResolver
 import com.example.data.VaultRepository
+import com.example.data.local.RemoteAiConfig
 import com.example.data.local.VaultPreferences
 import com.example.model.CalendarVisibility
 import com.example.model.PERSONAL_SPACE_ID
@@ -540,7 +541,8 @@ object StructuredAiPipeline {
         knownOcrText: String = "",
         forceCalendarSync: Boolean = false,
         allowAutoTaskPromotion: Boolean = true,
-        forceRunLocalVlm: Boolean = false
+        forceRunLocalVlm: Boolean = false,
+        remoteConfig: RemoteAiConfig? = null
     ): BackgroundAiOutcome? {
         if (sourceItem.isDeleted) return null
 
@@ -580,11 +582,23 @@ object StructuredAiPipeline {
             sourceAppPackage = effectiveSourceAppPackage
         )
 
-        // Optional Real On-Device VLM (MediaPipe tasks-genai `.task`) deep visual understanding
-        val activeModelId = runCatching {
-            VaultPreferences(context).getCurrentSettings().activeLocalAiModelId
+        // Optional Remote Vision AI (Ollama / OpenRouter / OpenAI-Compatible), falling back to Local VLM
+        val loadedSettings = runCatching {
+            VaultPreferences(context).getCurrentSettings()
         }.getOrNull()
-        val vlmResult = if (attachedBitmap != null) {
+        val effectiveRemoteConfig = remoteConfig ?: loadedSettings?.remoteAiConfig
+        val activeModelId = loadedSettings?.activeLocalAiModelId
+        val remoteVlmResult = if (attachedBitmap != null && effectiveRemoteConfig?.isConfigured == true) {
+            RemoteVisionAiClient.analyzeImage(
+                config = effectiveRemoteConfig,
+                bitmap = attachedBitmap,
+                ocrText = mergedOcrText.orEmpty(),
+                userNote = sourceItem.userNoteText.ifBlank { sourceItem.title }
+            )
+        } else {
+            null
+        }
+        val vlmResult = remoteVlmResult ?: if (attachedBitmap != null) {
             LocalVisionAiEngine.analyzeImageWithLocalVlm(
                 context = context,
                 bitmap = attachedBitmap,
@@ -710,7 +724,11 @@ object StructuredAiPipeline {
 
         if (!shouldSyncCalendar) {
             val vlmNotice = if (vlmResult != null && (changed || forceRunLocalVlm)) {
-                "Yerel VLM analizi tamamlandı (${vlmResult.modelName})"
+                if (remoteVlmResult != null) {
+                    "Harici Vision AI analizi tamamlandı (${vlmResult.modelName})"
+                } else {
+                    "Yerel VLM analizi tamamlandı (${vlmResult.modelName})"
+                }
             } else {
                 null
             }

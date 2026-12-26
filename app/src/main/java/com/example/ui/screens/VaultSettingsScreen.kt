@@ -14,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
@@ -45,6 +48,7 @@ import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +76,8 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -82,6 +88,8 @@ import com.example.assist.DigitalAssistantHelper
 import com.example.capture.NetNotAccessibilityService
 import com.example.capture.SourceAppResolver
 import com.example.data.local.NetNotSettings
+import com.example.data.local.RemoteAiConfig
+import com.example.data.local.RemoteAiProvider
 import com.example.model.AppThemeMode
 import com.example.model.EssentialKeyAction
 import com.example.ui.components.NothingCard
@@ -92,6 +100,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VaultSettingsScreen(
     recoveryPhrase: String,
@@ -111,6 +120,10 @@ fun VaultSettingsScreen(
     onCancelAiDownload: (String) -> Unit,
     onDeleteAiModel: (String) -> Unit,
     onSelectAiModel: (String) -> Unit,
+    onSaveRemoteAiConfig: (RemoteAiConfig) -> Unit = {},
+    onTestRemoteAiConnection: (RemoteAiConfig, (Result<String>) -> Unit) -> Unit = { _, cb ->
+        cb(Result.failure(IllegalStateException("Bağlantı testi yapılandırılmadı")))
+    },
     onWidgetPrivacyMaskChange: (Boolean) -> Unit,
     onDeviceAliasChange: (String) -> Unit,
     onOpenSpaceManager: () -> Unit,
@@ -127,6 +140,14 @@ fun VaultSettingsScreen(
     var importInput by remember { mutableStateOf("") }
     var reEncryptLocal by remember { mutableStateOf(false) }
     var aliasDraft by remember(settings.deviceAlias) { mutableStateOf(settings.deviceAlias) }
+    var remoteProvider by remember(settings.remoteAiConfig.provider) { mutableStateOf(settings.remoteAiConfig.provider) }
+    var remoteBaseUrl by remember(settings.remoteAiConfig.baseUrl) { mutableStateOf(settings.remoteAiConfig.baseUrl) }
+    var remoteApiKey by remember(settings.remoteAiConfig.apiKey) { mutableStateOf(settings.remoteAiConfig.apiKey) }
+    var remoteModelName by remember(settings.remoteAiConfig.modelName) { mutableStateOf(settings.remoteAiConfig.modelName) }
+    var showRemoteApiKey by remember { mutableStateOf(false) }
+    var isTestingRemoteAi by remember { mutableStateOf(false) }
+    var remoteTestSuccess by remember { mutableStateOf<Boolean?>(null) }
+    var remoteTestMessage by remember { mutableStateOf<String?>(null) }
     var hasUsageAccess by remember { mutableStateOf(SourceAppResolver.hasUsageStatsPermission(context)) }
     var isDefaultAssistant by remember { mutableStateOf(DigitalAssistantHelper.isDefaultDigitalAssistant(context)) }
     var hasSilentAccessibility by remember { mutableStateOf(NetNotAccessibilityService.isServiceEnabled(context)) }
@@ -435,6 +456,274 @@ fun VaultSettingsScreen(
                                 color = DangerCrimson
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // 1b. Remote Vision AI Provider (Ollama / OpenRouter / OpenAI-Compatible)
+        item {
+            NothingCard(modifier = Modifier.testTag("remote_vision_ai_card")) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Cloud,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Harici Vision AI (Ollama / OpenRouter)",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = if (settings.remoteAiConfig.isConfigured) "AKTİF" else "OPSİYONEL",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FiraCodeFontFamily),
+                        color = if (settings.remoteAiConfig.isConfigured) PhosphorGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Görselleri ve 'Notlarına Sor' sohbetini yerel Ollama sunucunuzda veya OpenRouter / OpenAI uyumlu API ile analiz edin. Hata olursa otomatik olarak çevrimdışı VLM / ML Kit'e düşer.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    RemoteAiProvider.entries.forEach { provider ->
+                        val selected = remoteProvider == provider
+                        Surface(
+                            onClick = {
+                                val prevDefaultUrl = remoteProvider.defaultBaseUrl
+                                val prevDefaultModel = remoteProvider.defaultModel
+                                remoteProvider = provider
+                                remoteTestSuccess = null
+                                remoteTestMessage = null
+                                if (provider != RemoteAiProvider.NONE) {
+                                    if (remoteBaseUrl.isBlank() || remoteBaseUrl == prevDefaultUrl) {
+                                        remoteBaseUrl = provider.defaultBaseUrl
+                                    }
+                                    if (remoteModelName.isBlank() || remoteModelName == prevDefaultModel) {
+                                        remoteModelName = provider.defaultModel
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("remote_ai_provider_${provider.name.lowercase()}"),
+                            shape = CircleShape,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background
+                        ) {
+                            Text(
+                                text = provider.labelTr,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (remoteProvider != RemoteAiProvider.NONE) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = remoteBaseUrl,
+                            onValueChange = {
+                                remoteBaseUrl = it
+                                remoteTestSuccess = null
+                                remoteTestMessage = null
+                            },
+                            label = { Text("Base URL") },
+                            placeholder = { Text(remoteProvider.defaultBaseUrl) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FiraCodeFontFamily),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("remote_ai_base_url")
+                        )
+
+                        OutlinedTextField(
+                            value = remoteApiKey,
+                            onValueChange = {
+                                remoteApiKey = it
+                                remoteTestSuccess = null
+                                remoteTestMessage = null
+                            },
+                            label = {
+                                Text(
+                                    if (remoteProvider == RemoteAiProvider.OLLAMA) "API Key (opsiyonel)" else "API Key"
+                                )
+                            },
+                            placeholder = { Text("sk-...") },
+                            singleLine = true,
+                            visualTransformation = if (showRemoteApiKey) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            trailingIcon = {
+                                IconButton(onClick = { showRemoteApiKey = !showRemoteApiKey }) {
+                                    Icon(
+                                        imageVector = if (showRemoteApiKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = if (showRemoteApiKey) "Gizle" else "Göster",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            },
+                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FiraCodeFontFamily),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("remote_ai_api_key")
+                        )
+
+                        OutlinedTextField(
+                            value = remoteModelName,
+                            onValueChange = {
+                                remoteModelName = it
+                                remoteTestSuccess = null
+                                remoteTestMessage = null
+                            },
+                            label = { Text("Vision Model Adı") },
+                            placeholder = { Text(remoteProvider.defaultModel) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FiraCodeFontFamily),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("remote_ai_model_name")
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    val draftConfig = RemoteAiConfig(
+                        provider = remoteProvider,
+                        baseUrl = remoteBaseUrl.trim(),
+                        apiKey = remoteApiKey.trim(),
+                        modelName = remoteModelName.trim()
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            onClick = {
+                                onSaveRemoteAiConfig(draftConfig)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("remote_ai_save_btn"),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Kaydet",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                if (!isTestingRemoteAi) {
+                                    isTestingRemoteAi = true
+                                    remoteTestSuccess = null
+                                    remoteTestMessage = null
+                                    onTestRemoteAiConnection(draftConfig) { res ->
+                                        isTestingRemoteAi = false
+                                        remoteTestSuccess = res.isSuccess
+                                        remoteTestMessage = res.getOrElse {
+                                            it.localizedMessage ?: "Bağlantı başarısız"
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isTestingRemoteAi,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("remote_ai_test_btn"),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.background
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (isTestingRemoteAi) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 1.8.dp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
+                                Text(
+                                    text = if (isTestingRemoteAi) "Test..." else "Bağlantıyı Test Et",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    if (!remoteTestMessage.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = remoteTestMessage.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FiraCodeFontFamily),
+                            color = if (remoteTestSuccess == true) PhosphorGreen else DangerCrimson,
+                            modifier = Modifier.testTag("remote_ai_test_status")
+                        )
+                    }
+                } else if (settings.remoteAiConfig.provider != RemoteAiProvider.NONE) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        onClick = {
+                            onSaveRemoteAiConfig(RemoteAiConfig(provider = RemoteAiProvider.NONE))
+                        },
+                        modifier = Modifier.testTag("remote_ai_disable_btn"),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        Text(
+                            text = "Değişikliği Kaydet (Kapat)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .padding(horizontal = 14.dp, vertical = 9.dp)
+                        )
                     }
                 }
             }

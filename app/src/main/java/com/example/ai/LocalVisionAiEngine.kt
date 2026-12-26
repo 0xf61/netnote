@@ -2,6 +2,8 @@ package com.example.ai
 
 import android.content.Context
 import android.graphics.Bitmap
+import com.example.data.local.RemoteAiConfig
+import com.example.data.local.RemoteAiProvider
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
@@ -128,7 +130,8 @@ object LocalVisionAiEngine {
         context: Context? = null,
         userNote: String = "",
         preferredModelId: String? = null,
-        runLocalVlm: Boolean = false
+        runLocalVlm: Boolean = false,
+        remoteConfig: RemoteAiConfig? = null
     ): VisualAiAnalysis {
         val inputImage = InputImage.fromBitmap(bitmap, 0)
         val ocrText = runOcr(inputImage)
@@ -157,7 +160,23 @@ object LocalVisionAiEngine {
             .firstOrNull { it.length >= 4 }
             ?.take(52)
 
-        val vlmExtraction = if (runLocalVlm && context != null) {
+        val remoteVlmExtraction = if (
+            remoteConfig != null &&
+            remoteConfig.provider != RemoteAiProvider.NONE &&
+            remoteConfig.modelName.isNotBlank() &&
+            remoteConfig.baseUrl.isNotBlank()
+        ) {
+            RemoteVisionAiClient.analyzeImage(
+                config = remoteConfig,
+                bitmap = bitmap,
+                ocrText = ocrText,
+                userNote = userNote
+            )
+        } else {
+            null
+        }
+
+        val vlmExtraction = remoteVlmExtraction ?: if (runLocalVlm && context != null) {
             analyzeImageWithLocalVlm(
                 context = context,
                 bitmap = bitmap,

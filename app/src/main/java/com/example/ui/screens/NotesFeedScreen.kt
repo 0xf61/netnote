@@ -150,6 +150,7 @@ fun NotesFeedScreen(
     onOpenCalendarShortcut: () -> Unit,
     onOpenSyncShortcut: () -> Unit,
     onOpenVaultShortcut: () -> Unit,
+    onOpenAskNetNot: () -> Unit = {},
     onRequestSystemScreenshot: () -> Unit,
     onOpenScreenshotAnnotator: () -> Unit,
     onCaptureClipboard: (String) -> Unit,
@@ -861,6 +862,7 @@ fun NotesFeedScreen(
                             onFilterChange(FeedFilter.TASKS)
                             coroutineScope.launch { pagerState.animateScrollToPage(1) }
                         },
+                        onOpenAskNetNot = onOpenAskNetNot,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else if (isGridView) {
