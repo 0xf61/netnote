@@ -847,14 +847,25 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _lastDeletedItems.value = items
             val ids = items.map { it.id }.toSet()
-            items.forEach { repository.softDeleteItem(it) }
+            var removedCalendarCount = 0
+            items.forEach { item ->
+                if (LocalCalendarSyncManager.deleteItemFromLocalCalendar(getApplication(), item.id)) {
+                    removedCalendarCount++
+                }
+                repository.softDeleteItem(item)
+            }
             if (_editingItem.value?.id in ids) {
                 _editingItem.value = null
             }
-            val msg = if (items.size == 1) {
+            val baseMsg = if (items.size == 1) {
                 "Deleted: ${items.first().title.ifBlank { "Note" }}"
             } else {
                 "Deleted: ${items.size} notes"
+            }
+            val msg = if (removedCalendarCount > 0) {
+                "$baseMsg (removed from calendar)"
+            } else {
+                baseMsg
             }
             showMessage(msg)
         }

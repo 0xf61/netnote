@@ -353,15 +353,51 @@ object LocalCalendarSyncManager {
             put(CalendarContract.Events.AVAILABILITY, CalendarContract.Events.AVAILABILITY_BUSY)
         }
 
-        val inserted = runCatching {
-            context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values) != null
-        }.getOrDefault(false)
+        val insertedUri = runCatching {
+            context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
+        }.getOrNull()
 
-        return if (inserted) {
+        if (insertedUri != null) {
+            runCatching {
+                val eventId = ContentUris.parseId(insertedUri)
+                if (eventId > 0L) {
+                    context.getSharedPreferences(PREF_CALENDAR_LINKS, Context.MODE_PRIVATE)
+                        .edit()
+                        .putLong(item.id, eventId)
+                        .apply()
+                }
+            }
+        }
+
+        return if (insertedUri != null) {
             if (target.isGoogle) "Google Calendar (${target.accountName.ifBlank { target.displayName }})"
             else target.displayName
         } else null
     }
+
+    /**
+     * Deletes the linked device/Google Calendar event for a NetNot item if one was exported.
+     * Returns true if a calendar event was deleted.
+     */
+    fun deleteItemFromLocalCalendar(context: Context, itemId: String): Boolean {
+        if (!hasWritePermission(context)) return false
+        val prefs = context.getSharedPreferences(PREF_CALENDAR_LINKS, Context.MODE_PRIVATE)
+        val eventId = prefs.getLong(itemId, -1L)
+        if (eventId <= 0L) return false
+        val deleted = runCatching {
+            val eventUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+            context.contentResolver.delete(eventUri, null, null) > 0
+        }.getOrDefault(false)
+        prefs.edit().remove(itemId).apply()
+        return deleted
+    }
+
+    fun hasLinkedCalendarEvent(context: Context, itemId: String): Boolean {
+        val prefs = context.getSharedPreferences(PREF_CALENDAR_LINKS, Context.MODE_PRIVATE)
+        return prefs.getLong(itemId, -1L) > 0L
+    }
+
+    private val PREF_CALENDAR_LINKS = "netnot_calendar_links"
 
     fun writeItemToLocalCalendar(context: Context, item: VaultItem): Boolean {
         return writeItemToLocalCalendarWithTarget(context, item) != null
