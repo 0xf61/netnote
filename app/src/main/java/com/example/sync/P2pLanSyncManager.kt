@@ -56,7 +56,7 @@ data class P2pSyncState(
     val port: Int = 8473,
     val isDiscovering: Boolean = false,
     val peers: List<DiscoveredPeer> = emptyList(),
-    val statusLine: String = "Hazır",
+    val statusLine: String = "Ready",
     val totalSyncedRecords: Int = 0,
     val lastSyncMillis: Long = 0L,
     val hasUnreachablePeer: Boolean = false
@@ -155,28 +155,28 @@ class P2pLanSyncManager(
             val trimmed = qrContent.trim()
             val parts = trimmed.split("|")
             require(parts.size == 3 && parts[0] == WEB_PAIR_PREFIX) {
-                "Geçersiz NetNot Web QR kodu"
+                "Invalid NetNot Web QR code"
             }
             val sessionId = parts[1].trim().lowercase()
             val secretHex = parts[2].trim().lowercase()
             require(HEX_32_REGEX.matches(sessionId) && HEX_64_REGEX.matches(secretHex)) {
-                "QR eşleştirme bilgileri geçersiz"
+                "Invalid QR pairing details"
             }
 
             val now = System.currentTimeMillis()
             pruneExpiredWebPairSessions(now)
             val session = webPairSessions[sessionId]
-                ?: error("QR kodun süresi doldu. Tarayıcıda 'Yeni QR Üret'e dokunun.")
+                ?: error("QR code expired. Tap 'Generate New QR' in your browser.")
             if (now >= session.expiresAtMs) {
                 webPairSessions.remove(sessionId)
-                error("QR kodun süresi doldu. Tarayıcıda 'Yeni QR Üret'e dokunun.")
+                error("QR code expired. Tap 'Generate New QR' in your browser.")
             }
             if (session.status != "PENDING") {
-                error("Bu QR kod zaten kullanıldı.")
+                error("This QR code has already been used.")
             }
 
             val cleanPhrase = recoveryPhrase.trim()
-            require(cleanPhrase.isNotEmpty()) { "Kasa kilitli: kurtarma anahtarı hazır değil" }
+            require(cleanPhrase.isNotEmpty()) { "Vault is locked: recovery phrase is not ready" }
 
             val fingerprint = repository.crypto.getVaultFingerprint()
             val token = getLanAuthToken()
@@ -201,7 +201,7 @@ class P2pLanSyncManager(
             synchronized(session) {
                 if (session.status != "PENDING" || System.currentTimeMillis() >= session.expiresAtMs) {
                     webPairSessions.remove(sessionId)
-                    error("QR kodun süresi doldu veya zaten kullanıldı.")
+                    error("QR code expired or already used.")
                 }
                 session.encryptedBundle = encryptedBundle
                 session.status = "APPROVED"
@@ -355,7 +355,7 @@ class P2pLanSyncManager(
         _state.value = _state.value.copy(
             localIpAddress = localIp,
             port = port,
-            statusLine = "Ağda cihaz aranıyor..."
+            statusLine = "Searching network for devices..."
         )
         if (serverSocket == null || serverSocket?.isClosed == true) {
             startEmbeddedServer(port, deviceAlias, keepForeground = _state.value.webUiEnabled)
@@ -370,17 +370,17 @@ class P2pLanSyncManager(
         releaseMulticastLock()
         _state.value = _state.value.copy(
             isDiscovering = false,
-            statusLine = if (_state.value.hasUnreachablePeer) "Eşe ulaşılamıyor" else _state.value.statusLine
+            statusLine = if (_state.value.hasUnreachablePeer) "Peer unreachable" else _state.value.statusLine
         )
     }
 
     fun removeSavedPeer(host: String, port: Int) {
         val remaining = _state.value.peers.filterNot { it.host == host && it.port == port }
-        val stillUnreachable = remaining.any { it.vaultMatch != true && it.statusMessage.contains("Ulaşılam", ignoreCase = true) }
+        val stillUnreachable = remaining.any { it.vaultMatch != true && it.statusMessage.contains("unreachable", ignoreCase = true) }
         _state.value = _state.value.copy(
             peers = remaining,
             hasUnreachablePeer = stillUnreachable,
-            statusLine = if (remaining.isEmpty()) "Hazır" else _state.value.statusLine
+            statusLine = if (remaining.isEmpty()) "Ready" else _state.value.statusLine
         )
         persistPeersAsync(remaining)
     }
@@ -406,7 +406,7 @@ class P2pLanSyncManager(
             serverRunning = false,
             isDiscovering = false,
             hasUnreachablePeer = false,
-            statusLine = "Kapalı"
+            statusLine = "Off"
         )
     }
 
@@ -420,7 +420,7 @@ class P2pLanSyncManager(
             if (currentPeers.isEmpty()) {
                 _state.value = _state.value.copy(
                     hasUnreachablePeer = false,
-                    statusLine = "Bekleniyor"
+                    statusLine = "Waiting"
                 )
                 return@launch
             }
@@ -439,9 +439,9 @@ class P2pLanSyncManager(
                 lastSyncMillis = if (!anyUnreachable || totalApplied > 0) System.currentTimeMillis() else _state.value.lastSyncMillis,
                 hasUnreachablePeer = anyUnreachable,
                 statusLine = when {
-                    anyUnreachable -> "Bazı cihazlara ulaşılamıyor"
-                    totalApplied > 0 -> "$totalApplied kayıt eşitlendi"
-                    else -> "Güncel"
+                    anyUnreachable -> "Some devices are unreachable"
+                    totalApplied > 0 -> "$totalApplied records synced"
+                    else -> "Up to date"
                 }
             )
         }
@@ -456,9 +456,9 @@ class P2pLanSyncManager(
             val applied = syncWithPeer(cleanHost, port)
             val reachable = applied >= 0
             val msg = when {
-                !reachable -> "Cihaza ulaşılamadı ($cleanHost:$port)"
-                applied == 0 -> "Güncel"
-                else -> "$applied kayıt eşitlendi"
+                !reachable -> "Device unreachable ($cleanHost:$port)"
+                applied == 0 -> "Up to date"
+                else -> "$applied records synced"
             }
             val updatedPeers = if (!reachable && _state.value.peers.none { it.host == cleanHost && it.port == port }) {
                 _state.value.peers + DiscoveredPeer(
@@ -466,7 +466,7 @@ class P2pLanSyncManager(
                     host = cleanHost,
                     port = port,
                     vaultMatch = null,
-                    statusMessage = "Ulaşılamıyor"
+                    statusMessage = "Unreachable"
                 )
             } else {
                 _state.value.peers
@@ -497,7 +497,7 @@ class P2pLanSyncManager(
             val res = trySyncWithPeerScheme(scheme, host, port)
             if (res >= -1) return res
         }
-        updatePeerStatus(host, port, vaultMatch = null, msg = "Ulaşılamadı")
+        updatePeerStatus(host, port, vaultMatch = null, msg = "Unreachable")
         return -1
     }
 
@@ -522,7 +522,7 @@ class P2pLanSyncManager(
             val remoteFp = infoJson.optString("fingerprint", "")
             val isMatch = remoteFp.equals(localFp, ignoreCase = true)
 
-            updatePeerStatus(host, port, vaultMatch = isMatch, msg = if (isMatch) "Kasa eşleşti" else "Farklı kurtarma anahtarı")
+            updatePeerStatus(host, port, vaultMatch = isMatch, msg = if (isMatch) "Vault matched" else "Different recovery phrase")
             if (!isMatch) return -1
 
             val peerToken = computeLanAuthToken(remoteFp)
@@ -564,7 +564,7 @@ class P2pLanSyncManager(
                 host,
                 port,
                 vaultMatch = true,
-                msg = "E2E Eşitlendi (${scheme.uppercase()})",
+                msg = "E2E Synced (${scheme.uppercase()})",
                 syncTime = System.currentTimeMillis()
             )
             applied
@@ -602,7 +602,7 @@ class P2pLanSyncManager(
                     isTlsEnabled = true,
                     port = boundPort,
                     localIpAddress = liveIp,
-                    statusLine = "Açık · Port $boundPort dinliyor (HTTPS)"
+                    statusLine = "On · Listening on port $boundPort (HTTPS)"
                 )
                 if (keepForeground || _state.value.webUiEnabled) {
                     LanServerForegroundService.startOrUpdate(context, "https://$liveIp:$boundPort")
@@ -620,7 +620,7 @@ class P2pLanSyncManager(
                 LanServerForegroundService.stop(context)
                 _state.value = _state.value.copy(
                     serverRunning = false,
-                    statusLine = "HTTPS sunucusu başlatılamadı: ${e.localizedMessage ?: "Port meşgul"}"
+                    statusLine = "Could not start HTTPS server: ${e.localizedMessage ?: "Port busy"}"
                 )
             }
         }
@@ -809,7 +809,7 @@ class P2pLanSyncManager(
                         _state.value = _state.value.copy(
                             totalSyncedRecords = _state.value.totalSyncedRecords + applied,
                             lastSyncMillis = System.currentTimeMillis(),
-                            statusLine = "Ağdan $applied şifreli kayıt alındı"
+                            statusLine = "Received $applied encrypted records from network"
                         )
                     }
                     val resp = JSONObject().apply { put("applied", applied) }.toString()
@@ -922,7 +922,7 @@ class P2pLanSyncManager(
                             output,
                             "403 Forbidden",
                             "text/plain; charset=utf-8",
-                            "NetNot LAN Web UI kapalı. Uygulamadaki P2P & Ağ sekmesinden açabilirsiniz.",
+                            "NetNot LAN Web UI is off. You can enable it from the P2P & LAN tab in the app.",
                             allowedOrigin
                         )
                     }
@@ -1061,7 +1061,7 @@ class P2pLanSyncManager(
                 // Keep paired peers in list so silent reachability shows orange light instead of disappearing
                 _state.value = _state.value.copy(
                     peers = _state.value.peers.map { p ->
-                        if (p.serviceName == service.serviceName) p.copy(statusMessage = "Ulaşılamıyor") else p
+                        if (p.serviceName == service.serviceName) p.copy(statusMessage = "Unreachable") else p
                     }
                 )
             }
@@ -1150,7 +1150,7 @@ class P2pLanSyncManager(
                         host = host,
                         port = port,
                         vaultMatch = null,
-                        statusMessage = "Kontrol ediliyor"
+                        statusMessage = "Checking"
                     )
                 )
             }

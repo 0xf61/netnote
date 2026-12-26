@@ -174,7 +174,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (msg != null) {
-            val actionLabel = if (uiState.canUndoDelete && msg.startsWith("Silindi:")) "GERİ AL" else null
+            val actionLabel = if (uiState.canUndoDelete && msg.startsWith("Deleted:")) "UNDO" else null
             val result = snackbarHostState.showSnackbar(
                 message = msg,
                 actionLabel = actionLabel,
@@ -245,7 +245,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                         runCatching {
                             context.startActivity(viewModel.buildCalendarExportIntent(target))
                         }.onFailure {
-                            viewModel.showMessage("Cihazda takvim uygulaması bulunamadı")
+                            viewModel.showMessage("No calendar app found on device")
                         }
                     }
                 }
@@ -397,7 +397,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                         runCatching {
                                             context.startActivity(viewModel.buildCalendarExportIntent(item))
                                         }.onFailure {
-                                            viewModel.showMessage("Cihazda takvim uygulaması bulunamadı")
+                                            viewModel.showMessage("No calendar app found on device")
                                         }
                                     }
                                 }
@@ -429,7 +429,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                                        contentDescription = "Geri",
+                                                        contentDescription = "Back",
                                                         tint = MaterialTheme.colorScheme.onSurface,
                                                         modifier = Modifier.size(19.dp)
                                                     )
@@ -441,11 +441,11 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                             ) {
                                                 Text(
                                                     text = when (uiState.activeDestination) {
-                                                        MainDestination.ASK -> "Notlarına Sor"
-                                                        MainDestination.CALENDAR -> "Takvim"
-                                                        MainDestination.SYNC -> "Eşitleme"
-                                                        MainDestination.VAULT -> "Ayarlar"
-                                                        MainDestination.NOTES -> "Notlar"
+                                                        MainDestination.ASK -> "Ask Notes"
+                                                        MainDestination.CALENDAR -> "Calendar"
+                                                        MainDestination.SYNC -> "Sync"
+                                                        MainDestination.VAULT -> "Settings"
+                                                        MainDestination.NOTES -> "Notes"
                                                     },
                                                     style = MaterialTheme.typography.titleSmall,
                                                     color = MaterialTheme.colorScheme.onSurface,
@@ -466,7 +466,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Filled.Menu,
-                                                        contentDescription = "Menü",
+                                                        contentDescription = "Menu",
                                                         tint = MaterialTheme.colorScheme.onSurface,
                                                         modifier = Modifier.size(19.dp)
                                                     )
@@ -693,7 +693,7 @@ private fun NetNotLeftProfileDrawer(
                 IconButton(onClick = onToggleTheme, modifier = Modifier.testTag("drawer_toggle_theme")) {
                     Icon(
                         imageVector = if (uiState.settings.themeMode == AppThemeMode.DARK) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                        contentDescription = "Tema",
+                        contentDescription = "Theme",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(19.dp)
                     )
@@ -704,18 +704,18 @@ private fun NetNotLeftProfileDrawer(
             MainDestination.entries.forEach { dest ->
                 val selected = uiState.activeDestination == dest
                 val titleText = when (dest) {
-                    MainDestination.NOTES -> "Notlar"
-                    MainDestination.ASK -> "Notlarına Sor"
-                    MainDestination.CALENDAR -> "Takvim"
+                    MainDestination.NOTES -> "Notes"
+                    MainDestination.ASK -> "Ask Notes"
+                    MainDestination.CALENDAR -> "Calendar"
                     MainDestination.SYNC -> "LAN Sync & Web"
-                    MainDestination.VAULT -> "Kasa & Ayarlar"
+                    MainDestination.VAULT -> "Vault & Settings"
                 }
                 val subtitleText = when (dest) {
                     MainDestination.NOTES -> null
-                    MainDestination.ASK -> "AI Sohbet · RAG & Haftalık Özet"
+                    MainDestination.ASK -> "AI Chat · RAG & Weekly Digest"
                     MainDestination.CALENDAR -> null
-                    MainDestination.SYNC -> "P2P Eşitleme & LAN Web Paylaşımı"
-                    MainDestination.VAULT -> "Vault, Yerel AI & Güç Tuşu"
+                    MainDestination.SYNC -> "P2P Sync & LAN Web Sharing"
+                    MainDestination.VAULT -> "Vault, Local AI & Side Button"
                 }
                 Surface(
                     onClick = { onSelectDestination(dest) },
@@ -783,7 +783,7 @@ private fun NetNotLeftProfileDrawer(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Icon(Icons.Filled.Screenshot, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
-                    Text("Ekran Yakala", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Capture Screen", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
 
@@ -825,7 +825,7 @@ private fun NetNotLeftProfileDrawer(
                                 if (avatarBitmap != null) {
                                     Image(
                                         bitmap = avatarBitmap.asImageBitmap(),
-                                        contentDescription = "Profil",
+                                        contentDescription = "Profile",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.size(34.dp)
                                     )
@@ -842,7 +842,7 @@ private fun NetNotLeftProfileDrawer(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = activeSpace?.name ?: "Kişisel",
+                                    text = activeSpace?.name ?: "Personal",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -856,14 +856,14 @@ private fun NetNotLeftProfileDrawer(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Edit,
-                                contentDescription = "Profili düzenle",
+                                contentDescription = "Edit profile",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                         Icon(
                             imageVector = if (profileSpacesExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                            contentDescription = "Alanlar",
+                            contentDescription = "Spaces",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -917,7 +917,7 @@ private fun NetNotLeftProfileDrawer(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(Icons.Filled.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
-                                    Text("Alanları yönet", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                    Text("Manage spaces", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }

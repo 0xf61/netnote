@@ -210,10 +210,10 @@ class ScreenCaptureService : Service() {
                 nm.createNotificationChannel(
                     NotificationChannel(
                         CHANNEL_ID,
-                        "NetNot Ekran Yakalama",
+                        "NetNot Screen Capture",
                         NotificationManager.IMPORTANCE_LOW
                     ).apply {
-                        description = "İsteğe bağlı ekran görüntüsü yakalama ve çevrimdışı OCR analizi"
+                        description = "On-demand screenshot capture and offline OCR analysis"
                     }
                 )
             }
@@ -223,8 +223,8 @@ class ScreenCaptureService : Service() {
     private fun buildNotification(): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("NetNot ekran görüntüsü alınıyor")
-            .setContentText("Yerel OCR ve çizim için kare yakalanıyor...")
+            .setContentTitle("NetNot is capturing screenshot")
+            .setContentText("Capturing frame for local OCR and markup...")
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .build()

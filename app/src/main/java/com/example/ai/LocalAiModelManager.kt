@@ -34,7 +34,7 @@ data class LocalAiModelRuntime(
 )
 
 /**
- * Provides metadata for NetNot's built-in lightweight offline engine (`NetNot Yerel AI v2` —
+ * Provides metadata for NetNot's built-in lightweight offline engine (`NetNot Local AI v2` —
  * ML Kit OCR + Image Labeling + TR/EN [StructuredAiPipeline]).
  *
  * Also cleans up any legacy downloaded `.task` / `.gguf` files from `filesDir/ai_models/` so
@@ -49,8 +49,8 @@ class LocalAiModelManager(
 
         val builtinSpec = LocalAiModelSpec(
             id = BUILTIN_MODEL_ID,
-            name = "NetNot Yerel AI v2",
-            subtitle = "Hızlı yerleşik TR/EN görev, kart & belge çıkarımı + ML Kit OCR",
+            name = "NetNot Local AI v2",
+            subtitle = "Fast built-in TR/EN task, card & document extraction + ML Kit OCR",
             quantization = "ON-DEVICE",
             expectedSizeMb = 0,
             isBuiltIn = true,

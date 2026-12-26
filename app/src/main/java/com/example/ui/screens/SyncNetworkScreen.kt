@@ -103,7 +103,7 @@ fun SyncNetworkScreen(
     var manualHost by remember { mutableStateOf("") }
     var manualPort by remember { mutableStateOf(settings.syncPort.toString()) }
     var showLegacyQrAndLink by remember { mutableStateOf(false) }
-    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.forLanguageTag("tr")) }
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.ENGLISH) }
 
     val notifPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -144,14 +144,14 @@ fun SyncNetworkScreen(
                     if (!raw.isNullOrBlank()) {
                         onScanWebPairQr(raw)
                     } else {
-                        onCopyMessage("QR içerik okunamadı")
+                        onCopyMessage("Could not read QR code")
                     }
                 }
                 .addOnFailureListener { err ->
-                    onCopyMessage("QR tarayıcı başlatılamadı: ${err.localizedMessage ?: "Play Hizmetleri gerekli"}")
+                    onCopyMessage("Could not start QR scanner: ${err.localizedMessage ?: "Play Services required"}")
                 }
         }.onFailure { err ->
-            onCopyMessage("QR tarayıcı açılamadı: ${err.localizedMessage ?: "Desteklenmiyor"}")
+            onCopyMessage("Could not open QR scanner: ${err.localizedMessage ?: "Unsupported"}")
         }
     }
 
@@ -162,10 +162,10 @@ fun SyncNetworkScreen(
         else -> PhosphorGreen
     }
     val syncStatusLabel = when {
-        !syncState.serverRunning -> "Kapalı"
-        syncState.isDiscovering -> "Cihaz aranıyor..."
-        syncState.hasUnreachablePeer -> "Eşe ulaşılamıyor"
-        else -> "Açık · Port ${syncState.port} dinliyor (HTTPS)"
+        !syncState.serverRunning -> "Off"
+        syncState.isDiscovering -> "Searching for devices..."
+        syncState.hasUnreachablePeer -> "Peer unreachable"
+        else -> "On · Port ${syncState.port} (HTTPS)"
     }
 
     LazyColumn(
@@ -234,12 +234,12 @@ fun SyncNetworkScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Sync,
-                                contentDescription = "Eşitle",
+                                contentDescription = "Sync",
                                 tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Eşitle",
+                                text = "Sync",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
@@ -277,7 +277,7 @@ fun SyncNetworkScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "Arka plan LAN eşitleme",
+                                text = "Background LAN sync",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -308,7 +308,7 @@ fun SyncNetworkScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "Web arayüzü",
+                                text = "Web app",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -362,7 +362,7 @@ fun SyncNetworkScreen(
                                         )
                                         Text(
                                             text = if (syncState.serverRunning) {
-                                                "Açık · Port ${syncState.port} dinliyor (HTTPS)"
+                                                "On · Port ${syncState.port} (HTTPS)"
                                             } else {
                                                 syncState.statusLine
                                             },
@@ -394,12 +394,12 @@ fun SyncNetworkScreen(
                                     IconButton(
                                         onClick = {
                                             clipboard.setText(AnnotatedString(webUiBaseUrl))
-                                            onCopyMessage("HTTPS adresi kopyalandı")
+                                            onCopyMessage("HTTPS URL copied")
                                         }
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.ContentCopy,
-                                            contentDescription = "Adresi Kopyala",
+                                            contentDescription = "Copy address",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(17.dp)
                                         )
@@ -425,13 +425,13 @@ fun SyncNetworkScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.QrCodeScanner,
-                                            contentDescription = "Web QR Tara",
+                                            contentDescription = "Scan web QR",
                                             tint = if (syncState.serverRunning) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.size(8.dp))
                                         Text(
-                                            text = "Web QR Tara (Bilgisayar Bağla)",
+                                            text = "Scan web QR (Link computer)",
                                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                             color = if (syncState.serverRunning) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -439,7 +439,7 @@ fun SyncNetworkScreen(
                                 }
 
                                 Text(
-                                    text = "Bilgisayarınızda yukarıdaki adresi açın, ekrandaki QR kodu okutun — kasa anında açılır.",
+                                    text = "Open the address above on your computer and scan the QR code to unlock your vault.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
@@ -458,7 +458,7 @@ fun SyncNetworkScreen(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Text(
-                                            text = "Link / eski QR göster",
+                                            text = "Show link / legacy QR",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -485,14 +485,14 @@ fun SyncNetworkScreen(
                                             ) {
                                                 Image(
                                                     bitmap = qrBitmap.asImageBitmap(),
-                                                    contentDescription = "LAN HTTPS Web UI QR Giriş Kodu",
+                                                    contentDescription = "LAN HTTPS web login QR code",
                                                     modifier = Modifier
                                                         .padding(12.dp)
                                                         .size(188.dp)
                                                 )
                                             }
                                             Text(
-                                                text = "Anahtar #hash içinde yalnızca tarayıcıda kalır. İlk açılışta yerel HTTPS sertifikasını onaylayın.",
+                                                text = "The key stays inside the #hash in your browser only. Trust the local HTTPS certificate on first visit.",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 textAlign = TextAlign.Center
@@ -502,7 +502,7 @@ fun SyncNetworkScreen(
                                         Surface(
                                             onClick = {
                                                 clipboard.setText(AnnotatedString(webUiQrLoginUrl))
-                                                onCopyMessage("Tek tıkla giriş linki (#key) kopyalandı")
+                                                onCopyMessage("One-tap login link (#key) copied")
                                             },
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -519,13 +519,13 @@ fun SyncNetworkScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Filled.Link,
-                                                    contentDescription = "Tek Tıkla Giriş Linki",
+                                                    contentDescription = "One-tap login link",
                                                     tint = MaterialTheme.colorScheme.onSurface,
                                                     modifier = Modifier.size(17.dp)
                                                 )
                                                 Spacer(modifier = Modifier.size(6.dp))
                                                 Text(
-                                                    text = "Tek Tıkla Giriş Linkini Kopyala",
+                                                    text = "Copy one-tap login link",
                                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )
@@ -550,7 +550,7 @@ fun SyncNetworkScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Eşleştirilen Cihazlar",
+                    text = "Paired devices",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -569,12 +569,12 @@ fun SyncNetworkScreen(
                     ) {
                         Icon(
                             imageVector = if (syncState.isDiscovering) Icons.Filled.Close else Icons.Filled.Search,
-                            contentDescription = "Cihaz Ara",
+                            contentDescription = "Find devices",
                             tint = if (syncState.isDiscovering) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = if (syncState.isDiscovering) "Durdur" else "Cihaz Ara / Eşleştir",
+                            text = if (syncState.isDiscovering) "Stop" else "Find / pair device",
                             style = MaterialTheme.typography.labelMedium,
                             color = if (syncState.isDiscovering) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                         )
@@ -592,9 +592,9 @@ fun SyncNetworkScreen(
                 ) {
                     Text(
                         text = if (syncState.isDiscovering) {
-                            "Aynı ağdaki NetNot cihazları taranıyor..."
+                            "Scanning local network for NetNot devices..."
                         } else {
-                            "Henüz eşleştirilmiş cihaz yok. Yeni cihaz bulmak için 'Cihaz Ara / Eşleştir' veya aşağıdan IP ile bağlanın."
+                            "No paired devices yet. Tap 'Find / pair device' or connect by IP below."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -660,7 +660,7 @@ fun SyncNetworkScreen(
                             IconButton(onClick = { onManualPeerSync(peer.host, peer.port) }) {
                                 Icon(
                                     imageVector = Icons.Filled.Sync,
-                                    contentDescription = "Eşitle",
+                                    contentDescription = "Sync",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -668,7 +668,7 @@ fun SyncNetworkScreen(
                             IconButton(onClick = { onRemovePeer(peer.host, peer.port) }) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
-                                    contentDescription = "Cihazı Kaldır",
+                                    contentDescription = "Remove device",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -691,7 +691,7 @@ fun SyncNetworkScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "IP ile bağlan",
+                        text = "Connect by IP",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -728,7 +728,7 @@ fun SyncNetworkScreen(
                             color = if (canSync) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
                         ) {
                             Text(
-                                text = "Bağlan",
+                                text = "Connect",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (canSync) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)

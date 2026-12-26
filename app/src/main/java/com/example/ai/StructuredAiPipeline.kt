@@ -19,12 +19,12 @@ import java.util.Date
 import java.util.Locale
 
 enum class AiIntent(val labelTr: String) {
-    BILL_PAYMENT("Ödeme"),
-    APPOINTMENT_EVENT("Etkinlik"),
-    FLIGHT_TRAVEL("Seyahat"),
-    DELIVERY("Teslimat"),
-    TASK_DEADLINE("Görev"),
-    GENERAL_NOTE("Not")
+    BILL_PAYMENT("Payment"),
+    APPOINTMENT_EVENT("Event"),
+    FLIGHT_TRAVEL("Travel"),
+    DELIVERY("Delivery"),
+    TASK_DEADLINE("Task"),
+    GENERAL_NOTE("Note")
 }
 
 data class StructuredExtractionResult(
@@ -40,7 +40,7 @@ data class StructuredExtractionResult(
     val structuredTitle: String,
     val structuredDetails: String,
     val detailLines: List<String> = emptyList(),
-    val sectionTitle: String = "DETAYLAR",
+    val sectionTitle: String = "DETAILS",
     val copyableLabel: String? = null,
     val copyableValue: String? = null,
     val priority: TaskPriority,
@@ -61,9 +61,9 @@ data class BackgroundAiOutcome(
  *
  * Parses free-form notes, voice transcripts, bank statement SMS screenshots, invoices,
  * appointments, flights, and deadlines into Essential Space-grade:
- * 1. Descriptive uppercase AI Headline (e.g. "KUVEYT TÜRK KREDİ KARTI EKSTRESİ BİLDİRİMİ")
- * 2. Bullet-by-bullet Statement / Event Details (Kart, Toplam Borç, Asgari Ödeme, Son Ödeme, PNR, etc.)
- * 3. Action-oriented Smart Task Title (e.g. "9941 ile biten Kuveyt Türk kart ekstresini öde · 8.726,88 TL")
+ * 1. Descriptive uppercase AI Headline (e.g. "KUVEYT TÜRK CREDIT CARD STATEMENT NOTICE")
+ * 2. Bullet-by-bullet Statement / Event Details (Card, Total Debt, Minimum Payment, Due Date, PNR, etc.)
+ * 3. Action-oriented Smart Task Title (e.g. "Pay Kuveyt Türk card statement ending in 9941 · 8.726,88 TL")
  * 4. Automatic due date/time, `#task` tagging, and Calendar sync.
  */
 object StructuredAiPipeline {
@@ -404,13 +404,13 @@ object StructuredAiPipeline {
         )
 
         val sectionTitle = when {
-            intent == AiIntent.BILL_PAYMENT && isCreditCard -> "EKSTRE DETAYLARI"
-            intent == AiIntent.BILL_PAYMENT -> "ÖDEME DETAYLARI"
-            isTransitCard || isIdOrDocCard || cardNumber != null || serialNumber != null || iban != null -> "KART / BELGE BİLGİLERİ"
-            intent == AiIntent.FLIGHT_TRAVEL -> "SEYAHAT BİLGİLERİ"
-            intent == AiIntent.DELIVERY -> "TESLİMAT BİLGİLERİ"
-            isReferenceTable -> "REFERANS TABLOSU"
-            else -> "DETAYLAR"
+            intent == AiIntent.BILL_PAYMENT && isCreditCard -> "STATEMENT DETAILS"
+            intent == AiIntent.BILL_PAYMENT -> "PAYMENT DETAILS"
+            isTransitCard || isIdOrDocCard || cardNumber != null || serialNumber != null || iban != null -> "CARD INFORMATION"
+            intent == AiIntent.FLIGHT_TRAVEL -> "TRAVEL DETAILS"
+            intent == AiIntent.DELIVERY -> "DELIVERY DETAILS"
+            isReferenceTable -> "REFERENCE TABLE"
+            else -> "DETAILS"
         }
 
         val detailLines = buildDetailLines(
@@ -468,21 +468,21 @@ object StructuredAiPipeline {
         val tags = buildList {
             when (intent) {
                 AiIntent.BILL_PAYMENT -> {
-                    add("finans")
-                    add("ödeme")
+                    add("finance")
+                    add("payment")
                 }
-                AiIntent.APPOINTMENT_EVENT -> add("etkinlik")
-                AiIntent.FLIGHT_TRAVEL -> add("seyahat")
-                AiIntent.DELIVERY -> add("teslimat")
-                AiIntent.TASK_DEADLINE -> add("görev")
+                AiIntent.APPOINTMENT_EVENT -> add("event")
+                AiIntent.FLIGHT_TRAVEL -> add("travel")
+                AiIntent.DELIVERY -> add("delivery")
+                AiIntent.TASK_DEADLINE -> add("task")
                 AiIntent.GENERAL_NOTE -> {
                     if (isTransitCard) {
-                        add("ulaşım")
-                        add("kart")
+                        add("transit")
+                        add("card")
                     } else if (isIdOrDocCard) {
-                        add("belge")
+                        add("document")
                     } else if (isReferenceTable) {
-                        add("referans")
+                        add("reference")
                     }
                 }
             }
@@ -496,7 +496,8 @@ object StructuredAiPipeline {
                 tag.equals("task", ignoreCase = true) ||
                     tag.equals("görev", ignoreCase = true) ||
                     tag.equals("gorev", ignoreCase = true) ||
-                    tag.equals("etkinlik", ignoreCase = true)
+                    tag.equals("etkinlik", ignoreCase = true) ||
+                    tag.equals("event", ignoreCase = true)
                 )
         }.distinct().take(5)
 
@@ -625,7 +626,8 @@ object StructuredAiPipeline {
                 val isActionTag = tag.equals("task", ignoreCase = true) ||
                     tag.equals("görev", ignoreCase = true) ||
                     tag.equals("gorev", ignoreCase = true) ||
-                    tag.equals("etkinlik", ignoreCase = true)
+                    tag.equals("etkinlik", ignoreCase = true) ||
+                    tag.equals("event", ignoreCase = true)
                 if ((!isActionTag || shouldPromoteToTask) && none { it.equals(tag, ignoreCase = true) }) {
                     add(tag)
                 }
@@ -712,7 +714,7 @@ object StructuredAiPipeline {
 
         if (!shouldSyncCalendar) {
             val vlmNotice = if (vlmResult != null && (changed || forceRunLocalVlm)) {
-                "Harici Vision AI analizi tamamlandı (${vlmResult.modelName})"
+                "Remote Vision AI analysis completed (${vlmResult.modelName})"
             } else {
                 null
             }
@@ -727,10 +729,10 @@ object StructuredAiPipeline {
         val calTarget = LocalCalendarSyncManager.writeItemToLocalCalendarWithTarget(context, persistedNote)
         val displayTitle = persistedNote.displayTaskTitle.ifBlank { extraction.aiTaskTitle }
         val notice = when {
-            extraction.shouldAutoCreateTaskAndCalendar && calTarget != null -> "#task & Takvim eklendi: $displayTitle"
-            extraction.shouldAutoCreateTaskAndCalendar -> "#task & Tarih ayarlandı: $displayTitle"
-            calTarget != null -> "Tarih & Takvim eklendi: $displayTitle"
-            else -> "Tarih otomatik ayarlandı: $displayTitle"
+            extraction.shouldAutoCreateTaskAndCalendar && calTarget != null -> "#task & Calendar added: $displayTitle"
+            extraction.shouldAutoCreateTaskAndCalendar -> "#task & Date set: $displayTitle"
+            calTarget != null -> "Date & Calendar added: $displayTitle"
+            else -> "Date set automatically: $displayTitle"
         }
 
         return BackgroundAiOutcome(
@@ -1019,7 +1021,7 @@ object StructuredAiPipeline {
             val code = hotlineMatch.groupValues[1]
             val hadExplicitCue = hotlineMatch.value.length > code.length
             if (hadExplicitCue || isTransitOrMunicipal) {
-                return if (code == "153" && isTransitOrMunicipal) "ALO 153 (İBB Çözüm Merkezi)" else "ALO $code"
+                return if (code == "153" && isTransitOrMunicipal) "ALO 153 (IBB Support Center)" else "ALO $code"
             }
         }
         return null
@@ -1035,12 +1037,12 @@ object StructuredAiPipeline {
         supportPhone: String?
     ): Pair<String?, String?> = when {
         !iban.isNullOrBlank() -> "IBAN" to iban
-        !cardNumber.isNullOrBlank() -> "Kart Numarası" to cardNumber
-        !pnrCode.isNullOrBlank() -> "PNR Kodu" to pnrCode
-        !trackingCode.isNullOrBlank() -> "Takip Numarası" to trackingCode
-        !serialNumber.isNullOrBlank() -> "Seri Numarası" to serialNumber
-        !website.isNullOrBlank() -> "Web Sitesi" to website
-        !supportPhone.isNullOrBlank() -> "Destek / Telefon" to supportPhone
+        !cardNumber.isNullOrBlank() -> "Card Number" to cardNumber
+        !pnrCode.isNullOrBlank() -> "PNR Code" to pnrCode
+        !trackingCode.isNullOrBlank() -> "Tracking Number" to trackingCode
+        !serialNumber.isNullOrBlank() -> "Serial Number" to serialNumber
+        !website.isNullOrBlank() -> "Website" to website
+        !supportPhone.isNullOrBlank() -> "Support Line" to supportPhone
         else -> null to null
     }
 
@@ -1065,24 +1067,24 @@ object StructuredAiPipeline {
         val raw = when (intent) {
             AiIntent.BILL_PAYMENT -> {
                 when {
-                    brand != null && isCreditCard -> "$brand Kredi Kartı Ekstresi Bildirimi"
-                    brand != null -> "$brand Fatura Ödeme Bildirimi"
-                    isCreditCard -> "Kredi Kartı Ekstresi Bildirimi"
-                    else -> "Fatura ve Ödeme Bildirimi"
+                    brand != null && isCreditCard -> "$brand Credit Card Statement Notice"
+                    brand != null -> "$brand Bill Payment Notice"
+                    isCreditCard -> "Credit Card Statement Notice"
+                    else -> "Bill and Payment Notice"
                 }
             }
             AiIntent.FLIGHT_TRAVEL -> {
-                if (brand != null) "$brand Uçuş ve Seyahat Bilgisi" else "Seyahat ve Bilet Bildirimi"
+                if (brand != null) "$brand Flight and Travel Information" else "Travel and Ticket Notice"
             }
             AiIntent.DELIVERY -> {
-                if (brand != null) "$brand Kargo Teslimat Bildirimi" else "Sipariş ve Kargo Takibi"
+                if (brand != null) "$brand Delivery Notice" else "Order and Delivery Tracking"
             }
             AiIntent.APPOINTMENT_EVENT -> {
                 val baseTopic = firstMeaningfulLine(
                     listOf(rawTitle.takeUnless { isShortOrGenericUserTitle(it) }.orEmpty(), cleanContent, ocrText)
                         .filter { it.isNotBlank() }
                         .joinToString("\n"),
-                    fallback = brand?.let { "$it Randevusu" } ?: "Toplantı ve Etkinlik"
+                    fallback = brand?.let { "$it Appointment" } ?: "Meeting and Event"
                 )
                 if (brand != null && !baseTopic.contains(brand, ignoreCase = true)) {
                     "$brand · $baseTopic"
@@ -1095,36 +1097,36 @@ object StructuredAiPipeline {
                     listOf(rawTitle.takeUnless { isShortOrGenericUserTitle(it) }.orEmpty(), cleanContent, ocrText)
                         .filter { it.isNotBlank() }
                         .joinToString("\n"),
-                    fallback = "Yapılacak Görev"
+                    fallback = "To-Do Task"
                 )
             }
             AiIntent.GENERAL_NOTE -> {
                 when {
                     transitBrand != null -> {
                         if (transitBrand == "İstanbulkart" || isIbbContext) {
-                            "İstanbulkart Toplu Taşıma Kartı (İBB)"
+                            "İstanbulkart Public Transit Card (IBB)"
                         } else {
-                            "$transitBrand Toplu Taşıma Kartı"
+                            "$transitBrand Public Transit Card"
                         }
                     }
-                    isIbbContext && lowerAll.contains("kart") -> "İstanbulkart Toplu Taşıma Kartı (İBB)"
+                    isIbbContext && lowerAll.contains("kart") -> "İstanbulkart Public Transit Card (IBB)"
                     isIdOrDocCard -> when {
-                        lowerAll.contains("ehliyet") || lowerAll.contains("sürücü") || lowerAll.contains("surucu") -> "Sürücü Belgesi (Ehliyet) Bilgileri"
-                        lowerAll.contains("pasaport") || lowerAll.contains("passport") -> "Pasaport Belge Bilgileri"
-                        lowerAll.contains("öğrenci") || lowerAll.contains("ogrenci") -> "Öğrenci Kartı Bilgileri"
-                        lowerAll.contains("kimlik") -> "T.C. Kimlik Kartı Bilgileri"
-                        lowerAll.contains("ruhsat") -> "Araç Ruhsat Bilgileri"
-                        else -> "Kart ve Belge Bilgileri"
+                        lowerAll.contains("ehliyet") || lowerAll.contains("sürücü") || lowerAll.contains("surucu") -> "Driver's License Information"
+                        lowerAll.contains("pasaport") || lowerAll.contains("passport") -> "Passport Information"
+                        lowerAll.contains("öğrenci") || lowerAll.contains("ogrenci") -> "Student Card Information"
+                        lowerAll.contains("kimlik") -> "National ID Card Information"
+                        lowerAll.contains("ruhsat") -> "Vehicle Registration Information"
+                        else -> "Card and Document Information"
                     }
-                    isReferenceTable -> "Lastik Basıncı ve Araç Referans Tablosu"
-                    hasIban -> if (brand != null) "$brand Hesap ve IBAN Bilgileri" else "Banka Hesap ve IBAN Bilgileri"
-                    hasCardOrSerial -> if (brand != null) "$brand Kart / Belge Bilgileri" else "Kart / Belge Bilgileri"
+                    isReferenceTable -> "Tire Pressure and Vehicle Reference Table"
+                    hasIban -> if (brand != null) "$brand Account and IBAN Information" else "Bank Account and IBAN Information"
+                    hasCardOrSerial -> if (brand != null) "$brand Card Information" else "Card Information"
                     else -> {
                         val preferredText = when {
                             !isShortOrGenericUserTitle(rawTitle) -> rawTitle.trim()
-                            ocrText.isNotBlank() -> firstMeaningfulLine(ocrText, fallback = rawTitle.ifBlank { sourceAppName ?: "Not" })
-                            cleanContent.isNotBlank() -> firstMeaningfulLine(cleanContent, fallback = rawTitle.ifBlank { "Not" })
-                            else -> rawTitle.ifBlank { sourceAppName ?: "Not" }
+                            ocrText.isNotBlank() -> firstMeaningfulLine(ocrText, fallback = rawTitle.ifBlank { sourceAppName ?: "Note" })
+                            cleanContent.isNotBlank() -> firstMeaningfulLine(cleanContent, fallback = rawTitle.ifBlank { "Note" })
+                            else -> rawTitle.ifBlank { sourceAppName ?: "Note" }
                         }
                         if (brand != null && !preferredText.contains(brand, ignoreCase = true) && preferredText.length < 36) {
                             "$brand · $preferredText"
@@ -1135,7 +1137,7 @@ object StructuredAiPipeline {
                 }
             }
         }
-        return raw.trim().take(76).uppercase(trLocale)
+        return raw.trim().take(76).uppercase(Locale.US)
     }
 
     private fun buildActionTaskTitle(
@@ -1152,27 +1154,27 @@ object StructuredAiPipeline {
         val base = when (intent) {
             AiIntent.BILL_PAYMENT -> {
                 val core = when {
-                    cardLast4 != null && entity != null -> "$cardLast4 ile biten $entity kart ekstresini öde"
-                    cardLast4 != null -> "$cardLast4 ile biten kart ekstresini öde"
-                    entity != null && isCreditCard -> "$entity kredi kartı ekstresini öde"
-                    entity != null -> "$entity faturasını öde"
-                    isCreditCard -> "Kredi kartı ekstresini öde"
-                    else -> "Ödemeyi tamamla"
+                    cardLast4 != null && entity != null -> "Pay $entity card statement ending in $cardLast4"
+                    cardLast4 != null -> "Pay card statement ending in $cardLast4"
+                    entity != null && isCreditCard -> "Pay $entity credit card statement"
+                    entity != null -> "Pay $entity bill"
+                    isCreditCard -> "Pay credit card statement"
+                    else -> "Complete payment"
                 }
                 if (amount != null && !core.contains(amount)) "$core · $amount" else core
             }
             AiIntent.FLIGHT_TRAVEL -> {
-                if (entity != null) "$entity uçuş check-in ve hazırlığını yap" else "Uçuş check-in ve seyahat hazırlığı"
+                if (entity != null) "Complete check-in and prep for $entity flight" else "Flight check-in and travel prep"
             }
             AiIntent.DELIVERY -> {
-                if (entity != null) "$entity kargo teslimatını takip et" else "Kargo teslimatını takip et"
+                if (entity != null) "Track $entity delivery" else "Track delivery"
             }
             AiIntent.APPOINTMENT_EVENT -> {
                 val topic = firstMeaningfulLine(
                     listOf(rawTitle.takeUnless { isShortOrGenericUserTitle(it) }.orEmpty(), cleanContent, ocrText)
                         .filter { it.isNotBlank() }
                         .joinToString("\n"),
-                    fallback = entity?.let { "$it randevusu" } ?: "Toplantıya katıl"
+                    fallback = entity?.let { "$it appointment" } ?: "Attend meeting"
                 )
                 if (entity != null && !topic.contains(entity, ignoreCase = true)) "$entity: $topic" else topic
             }
@@ -1181,11 +1183,11 @@ object StructuredAiPipeline {
                     listOf(rawTitle.takeUnless { isShortOrGenericUserTitle(it) }.orEmpty(), cleanContent, ocrText)
                         .filter { it.isNotBlank() }
                         .joinToString("\n"),
-                    fallback = sourceAppName?.let { "$it görevi" } ?: "Görevi tamamla"
+                    fallback = sourceAppName?.let { "$it task" } ?: "Complete task"
                 )
             }
             AiIntent.GENERAL_NOTE -> {
-                rawTitle.trim().ifBlank { firstMeaningfulLine(cleanContent.ifBlank { ocrText }, "Not") }
+                rawTitle.trim().ifBlank { firstMeaningfulLine(cleanContent.ifBlank { ocrText }, "Note") }
             }
         }
         return base.trim().take(84)
@@ -1220,40 +1222,40 @@ object StructuredAiPipeline {
 
         if (transitBrand != null || isIbbContext) {
             val issuer = when {
-                isIbbContext || transitBrand == "İstanbulkart" -> "İstanbul Büyükşehir Belediyesi (İBB)"
+                isIbbContext || transitBrand == "İstanbulkart" -> "Istanbul Metropolitan Municipality (IBB)"
                 else -> transitBrand!!
             }
-            out.add("Kurum: $issuer")
+            out.add("Issuer: $issuer")
         } else if (entity != null) {
-            out.add(if (intent == AiIntent.BILL_PAYMENT) "Kurum: $entity" else "Konu: $entity")
+            out.add(if (intent == AiIntent.BILL_PAYMENT) "Issuer: $entity" else "Subject: $entity")
         }
 
         if (cardNumber != null) {
-            out.add("Kart No: $cardNumber")
+            out.add("Card Number: $cardNumber")
         } else if (cardLast4 != null) {
-            out.add("Kart: •••• $cardLast4")
+            out.add("Card: •••• $cardLast4")
         }
         if (serialNumber != null) {
-            out.add("Seri No: $serialNumber")
+            out.add("Serial Number: $serialNumber")
         }
         if (iban != null) {
             out.add("IBAN: $iban")
         }
         if (totalAmount != null) {
-            val label = if (isCreditCard) "Toplam Borç" else "Tutar"
+            val label = if (isCreditCard) "Total Debt" else "Amount"
             out.add("$label: $totalAmount")
         }
         if (minPaymentAmount != null) {
-            out.add("Asgari Ödeme: $minPaymentAmount")
+            out.add("Minimum Payment: $minPaymentAmount")
         }
         if (dueMillis != null) {
             val dStr = dateFmt.format(Date(dueMillis))
             val timePart = if (hasExplicitClock) " ${timeFmt.format(Date(dueMillis))}" else ""
             val label = when (intent) {
-                AiIntent.BILL_PAYMENT -> "Son Ödeme"
-                AiIntent.FLIGHT_TRAVEL -> "Kalkış / Tarih"
-                AiIntent.DELIVERY -> "Tahmini Teslimat"
-                else -> "Tarih"
+                AiIntent.BILL_PAYMENT -> "Due Date"
+                AiIntent.FLIGHT_TRAVEL -> "Departure / Date"
+                AiIntent.DELIVERY -> "Estimated Delivery"
+                else -> "Date"
             }
             out.add("$label: $dStr$timePart")
         }
@@ -1261,16 +1263,16 @@ object StructuredAiPipeline {
             out.add("PNR: $pnrCode")
         }
         if (trackingCode != null) {
-            out.add("Takip No: $trackingCode")
+            out.add("Tracking Number: $trackingCode")
         }
         if (website != null) {
-            out.add("Web Sitesi: ${website.take(64)}")
+            out.add("Website: ${website.take(64)}")
         }
         if (supportPhone != null) {
-            out.add("Destek: $supportPhone")
+            out.add("Support Line: $supportPhone")
         }
         if (sourceAppName != null && !sourceAppName.equals(entity, ignoreCase = true)) {
-            out.add("Kaynak: $sourceAppName")
+            out.add("Source: $sourceAppName")
         }
 
         // If general note with OCR / content and few structured facts, add top clean OCR summary points

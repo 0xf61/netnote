@@ -176,7 +176,7 @@ fun NotesFeedScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
     val clipboard = LocalClipboardManager.current
-    val dateFmt = remember { SimpleDateFormat("dd MMM", Locale.forLanguageTag("tr")) }
+    val dateFmt = remember { SimpleDateFormat("dd MMM", Locale.ENGLISH) }
 
     val coroutineScope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 2 })
@@ -257,12 +257,12 @@ fun NotesFeedScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Yakala",
+                        text = "Capture",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = activeSpace?.name ?: "Kişisel",
+                        text = activeSpace?.name ?: "Personal",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -275,7 +275,7 @@ fun NotesFeedScreen(
                 ) {
                     CaptureTileButton(
                         icon = Icons.Filled.Screenshot,
-                        label = "Ekran",
+                        label = "Screen",
                         accent = true,
                         modifier = Modifier
                             .weight(1f)
@@ -287,7 +287,7 @@ fun NotesFeedScreen(
                     )
                     CaptureTileButton(
                         icon = Icons.Filled.Mic,
-                        label = "Ses",
+                        label = "Voice",
                         modifier = Modifier
                             .weight(1f)
                             .testTag("sheet_capture_voice"),
@@ -298,7 +298,7 @@ fun NotesFeedScreen(
                     )
                     CaptureTileButton(
                         icon = Icons.Outlined.Description,
-                        label = "Not",
+                        label = "Note",
                         modifier = Modifier
                             .weight(1f)
                             .testTag("sheet_capture_note"),
@@ -350,7 +350,7 @@ fun NotesFeedScreen(
                         Box(modifier = Modifier.weight(1f)) {
                             if (searchQuery.isEmpty()) {
                                 Text(
-                                    text = "Ara...",
+                                    text = "Search...",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                     maxLines = 1
@@ -371,7 +371,7 @@ fun NotesFeedScreen(
                         }
                         Icon(
                             imageVector = Icons.Filled.Close,
-                            contentDescription = "Aramayı kapat",
+                            contentDescription = "Close search",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .size(18.dp)
@@ -396,7 +396,7 @@ fun NotesFeedScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Panodan",
+                                text = "From clipboard",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
@@ -413,7 +413,7 @@ fun NotesFeedScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
-                                    contentDescription = "Pano önerisini kapat",
+                                    contentDescription = "Dismiss clipboard suggestion",
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -474,7 +474,7 @@ fun NotesFeedScreen(
                                 )
                                 Icon(
                                     imageVector = Icons.Filled.Add,
-                                    contentDescription = "Panodan yakala",
+                                    contentDescription = "Capture from clipboard",
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -659,14 +659,14 @@ fun NotesFeedScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
-                                    contentDescription = "Seçimi kapat",
+                                    contentDescription = "Exit selection",
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                         Text(
-                            text = "${selectedIds.size} seçildi",
+                            text = "${selectedIds.size} selected",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onBackground
                         )
@@ -689,7 +689,7 @@ fun NotesFeedScreen(
                             color = MaterialTheme.colorScheme.surface
                         ) {
                             Text(
-                                text = if (allVisibleSelected) "Temizle" else "Tümü",
+                                text = if (allVisibleSelected) "Clear" else "All",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier
@@ -717,12 +717,12 @@ fun NotesFeedScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.DeleteOutline,
-                                    contentDescription = "Seçilenleri sil",
+                                    contentDescription = "Delete selected",
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "Sil",
+                                    text = "Delete",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                     color = Color.White
                                 )
@@ -757,7 +757,7 @@ fun NotesFeedScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Menu,
-                                    contentDescription = "Sol menüyü aç",
+                                    contentDescription = "Open menu",
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -808,7 +808,7 @@ fun NotesFeedScreen(
                             ) {
                                 Icon(
                                     imageVector = if (isGridView) Icons.Filled.ViewAgenda else Icons.Filled.GridView,
-                                    contentDescription = if (isGridView) "Liste görünümü" else "Izgara görünümü",
+                                    contentDescription = if (isGridView) "List view" else "Grid view",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(19.dp)
                                 )
@@ -829,7 +829,7 @@ fun NotesFeedScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.CalendarMonth,
-                                    contentDescription = "Takvim",
+                                    contentDescription = "Calendar",
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(19.dp)
                                 )
@@ -1132,7 +1132,7 @@ fun NotesFeedScreen(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (searchExpanded) Icons.Filled.Close else Icons.Filled.Search,
-                        contentDescription = "Ara",
+                        contentDescription = "Search",
                         tint = if (searchExpanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(21.dp)
                     )
@@ -1212,7 +1212,7 @@ private fun OpenEssentialsMasonryCard(
                     ) {
                         Image(
                             bitmap = thumbBitmap.asImageBitmap(),
-                            contentDescription = "Yakalama önizlemesi",
+                            contentDescription = "Capture preview",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -1268,7 +1268,7 @@ private fun OpenEssentialsMasonryCard(
                             ) {
                                 Icon(
                                     imageVector = if (isPlayingThis) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = if (isPlayingThis) "Durdur" else "Oynat",
+                                    contentDescription = if (isPlayingThis) "Pause" else "Play",
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(15.dp)
                                 )
@@ -1306,7 +1306,7 @@ private fun OpenEssentialsMasonryCard(
                     if (isSelected) {
                         Icon(
                             imageVector = Icons.Filled.Check,
-                            contentDescription = "Seçili",
+                            contentDescription = "Selected",
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(15.dp)
                         )
@@ -1338,13 +1338,13 @@ private fun EmptyCapturesCard(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = if (hasSearch) "Sonuç bulunamadı" else "Henüz kayıt yok",
+                text = if (hasSearch) "No results" else "Nothing here yet",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             if (!hasSearch) {
                 Text(
-                    text = "Yeni yakalama için dokunun",
+                    text = "Tap to capture",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

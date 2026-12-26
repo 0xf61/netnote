@@ -203,7 +203,7 @@ fun MarkdownPreview(
     ) {
         if (markdown.isBlank()) {
             Text(
-                text = "Önizlenecek Markdown içeriği henüz yok.",
+                text = "Nothing to preview yet.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -278,7 +278,7 @@ fun MarkdownPreview(
                     ) {
                         Icon(
                             imageVector = if (checked) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
-                            contentDescription = if (checked) "Tamamlandı" else "Tamamlanmadı",
+                            contentDescription = if (checked) "Completed" else "Not completed",
                             tint = if (checked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )

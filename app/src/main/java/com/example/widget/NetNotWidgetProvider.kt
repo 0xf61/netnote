@@ -139,7 +139,7 @@ class NetNotWidgetProvider : AppWidgetProvider() {
                     if (i < parsed.length()) {
                         val obj = parsed.getJSONObject(i)
                         val itemId = obj.optString("id", "")
-                        val title = obj.optString("title", "Başlıksız")
+                        val title = obj.optString("title", "Untitled")
                         val done = obj.optBoolean("completed", false)
                         val dueMillis = obj.optLong("dueDateMillis", -1L)
 
@@ -203,7 +203,7 @@ class NetNotWidgetProvider : AppWidgetProvider() {
 
         private fun formatUpcomingDate(dueMillis: Long, done: Boolean): Pair<String, Int>? {
             if (dueMillis <= 0L) return null
-            val localeTr = Locale.forLanguageTag("tr")
+            val locale = Locale.ENGLISH
             val nowCal = Calendar.getInstance()
             val dueCal = Calendar.getInstance().apply { timeInMillis = dueMillis }
 
@@ -211,8 +211,8 @@ class NetNotWidgetProvider : AppWidgetProvider() {
                 nowCal.get(Calendar.DAY_OF_YEAR) == dueCal.get(Calendar.DAY_OF_YEAR)
 
             val hasExplicitTime = dueCal.get(Calendar.HOUR_OF_DAY) != 0 || dueCal.get(Calendar.MINUTE) != 0
-            val timeFmt = SimpleDateFormat("HH:mm", localeTr)
-            val dateFmt = SimpleDateFormat("d MMM", localeTr)
+            val timeFmt = SimpleDateFormat("HH:mm", locale)
+            val dateFmt = SimpleDateFormat("d MMM", locale)
 
             val startOfToday = Calendar.getInstance().apply {
                 set(Calendar.HOUR_OF_DAY, 0)
@@ -224,7 +224,7 @@ class NetNotWidgetProvider : AppWidgetProvider() {
             val isOverdue = dueMillis < startOfToday
             val text = when {
                 sameDay && hasExplicitTime -> timeFmt.format(Date(dueMillis))
-                sameDay -> "Bugün"
+                sameDay -> "Today"
                 hasExplicitTime -> "${dateFmt.format(Date(dueMillis))} / ${timeFmt.format(Date(dueMillis))}"
                 else -> dateFmt.format(Date(dueMillis))
             }

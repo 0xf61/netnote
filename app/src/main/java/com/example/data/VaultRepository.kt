@@ -83,7 +83,7 @@ class VaultRepository(
     ) { spaceEntities, allMembers, _ ->
         val personal = SpaceSummary(
             spaceId = PERSONAL_SPACE_ID,
-            name = "Kişisel",
+            name = "Personal",
             ownerId = activeUserId,
             keyVersion = 1,
             isPersonal = true,
@@ -94,9 +94,9 @@ class VaultRepository(
         val teamSpaces = spaceEntities.map { space ->
             val keyBytes = unlockedSpaceKeys[space.spaceId]
             val decryptedName = if (keyBytes != null) {
-                crypto.decryptWithKeyBytes(keyBytes, space.nameEncrypted) ?: "Kilitli Space"
+                crypto.decryptWithKeyBytes(keyBytes, space.nameEncrypted) ?: "Locked Space"
             } else {
-                "Kilitli Space"
+                "Locked Space"
             }
             val membersCount = allMembers.count { it.spaceId == space.spaceId && !it.isRevoked }
             SpaceSummary(
@@ -235,8 +235,8 @@ class VaultRepository(
      * and wraps `Space_Key` with the owner's Root Public Key into `space_members`.
      */
     suspend fun createSpace(rawName: String): SpaceSummary = withContext(Dispatchers.Default) {
-        require(crypto.isUnlocked() && crypto.hasRootIdentity()) { "Root kimlik anahtarı hazır değil" }
-        val cleanName = rawName.trim().ifBlank { "Yeni Ekip Alanı" }
+        require(crypto.isUnlocked() && crypto.hasRootIdentity()) { "Root identity key is not ready" }
+        val cleanName = rawName.trim().ifBlank { "New Team Space" }
         val spaceId = "spc_" + UUID.randomUUID().toString().take(8)
         val spaceKey = crypto.generateSpaceKeyBytes()
         val nameEncrypted = crypto.encryptWithKeyBytes(spaceKey, cleanName)
@@ -289,14 +289,14 @@ class VaultRepository(
         recipientPublicKeyB64: String,
         role: SpaceRole
     ): SpaceMemberInfo = withContext(Dispatchers.Default) {
-        val space = spaceDao.getSpaceById(spaceId) ?: error("Space bulunamadı")
-        val spaceKey = unlockedSpaceKeys[spaceId] ?: error("Space anahtarı kilitli")
+        val space = spaceDao.getSpaceById(spaceId) ?: error("Space not found")
+        val spaceKey = unlockedSpaceKeys[spaceId] ?: error("Space key is locked")
 
         val pubKeyToUse = recipientPublicKeyB64.trim().ifBlank {
             crypto.generateEphemeralMemberPublicKeyPair().first
         }
         val wrappedSpaceKey = crypto.wrapSpaceKeyForPublicKey(spaceKey, pubKeyToUse)
-        val cleanEmail = memberEmail.trim().ifBlank { "ekip@netnot.local" }
+        val cleanEmail = memberEmail.trim().ifBlank { "team@netnot.local" }
         val newUserId = "usr_" + crypto.sha256Hex(cleanEmail + pubKeyToUse.take(16)).take(8)
         val now = System.currentTimeMillis()
 
@@ -346,13 +346,13 @@ class VaultRepository(
      */
     suspend fun revokeMemberAndRotateSpaceKey(spaceId: String, targetUserId: String): Pair<Int, Int> =
         withContext(Dispatchers.Default) {
-            require(spaceId != PERSONAL_SPACE_ID) { "Kişisel alanda üye çıkarılamaz" }
-            val space = spaceDao.getSpaceById(spaceId) ?: error("Space bulunamadı")
-            val oldKey = unlockedSpaceKeys[spaceId] ?: error("Space anahtarı kilitli")
+            require(spaceId != PERSONAL_SPACE_ID) { "Cannot remove members from Personal space" }
+            val space = spaceDao.getSpaceById(spaceId) ?: error("Space not found")
+            val oldKey = unlockedSpaceKeys[spaceId] ?: error("Space key is locked")
 
             val newVersion = space.keyVersion + 1
             val newKey = crypto.generateSpaceKeyBytes()
-            val plainSpaceName = crypto.decryptWithKeyBytes(oldKey, space.nameEncrypted) ?: "Ekip Space"
+            val plainSpaceName = crypto.decryptWithKeyBytes(oldKey, space.nameEncrypted) ?: "Team Space"
             val newNameEncrypted = crypto.encryptWithKeyBytes(newKey, plainSpaceName)
 
             // 1. Revoke target user
@@ -415,7 +415,7 @@ class VaultRepository(
     suspend fun generateDeviceLinkingToken(pin: String): String = withContext(Dispatchers.Default) {
         val settings = preferences.getCurrentSettings()
         val unsealedPhrase = settings.sealedRecoveryPhrase?.let { crypto.unsealPhraseFromDeviceStorage(it) }
-            ?: error("Kurtarma anahtarı bulunamadı")
+            ?: error("Recovery phrase not found")
         val bundle = JSONObject().apply {
             put("phrase", unsealedPhrase)
             put("userId", activeUserId)
@@ -470,7 +470,7 @@ class VaultRepository(
             crypto.encryptPayload(plaintext)
         } else {
             val spaceKey = unlockedSpaceKeys[spaceId]
-                ?: error("Bu Space'in anahtarı cihazınızda açık değil")
+                ?: error("This Space's key is not unlocked on your device")
             crypto.encryptWithKeyBytes(spaceKey, plaintext)
         }
     }
@@ -636,7 +636,7 @@ class VaultRepository(
                 JSONObject().apply {
                     put("id", item.id)
                     put("type", item.type.name)
-                    put("title", if (prefs.widgetPrivacyMask) "••• ŞİFRELİ KAYIT •••" else item.title.ifBlank { "Başlıksız" })
+                    put("title", if (prefs.widgetPrivacyMask) "••• ENCRYPTED ITEM •••" else item.title.ifBlank { "Untitled" })
                     put("completed", item.isCompleted)
                     put("isTask", item.isTaskNote)
                     put("dueDateMillis", item.dueDateMillis ?: -1L)

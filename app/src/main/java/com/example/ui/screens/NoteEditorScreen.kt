@@ -348,9 +348,8 @@ fun NoteEditorScreen(
     var showAiPanel by remember(item.id) { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
 
-    val trLocale = Locale.forLanguageTag("tr")
-    val dateFmt = remember { SimpleDateFormat("dd MMM", trLocale) }
-    val activeSpaceName = spaces.firstOrNull { it.spaceId == spaceId }?.name ?: "Kişisel"
+    val dateFmt = remember { SimpleDateFormat("dd MMM", Locale.ENGLISH) }
+    val activeSpaceName = spaces.firstOrNull { it.spaceId == spaceId }?.name ?: "Personal"
 
     val inlineImagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -595,14 +594,14 @@ fun NoteEditorScreen(
                         }
                         showDatePicker = false
                     }
-                ) { Text("Seç") }
+                ) { Text("Select") }
             },
             dismissButton = {
                 Row {
                     if (dueDateMillis != null) {
-                        TextButton(onClick = { dueDateMillis = null; showDatePicker = false }) { Text("Temizle") }
+                        TextButton(onClick = { dueDateMillis = null; showDatePicker = false }) { Text("Clear") }
                     }
-                    TextButton(onClick = { showDatePicker = false }) { Text("İptal") }
+                    TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
                 }
             }
         ) { DatePicker(state = datePickerState) }
@@ -625,13 +624,13 @@ fun NoteEditorScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Bağlantı Ekle",
+                    text = "Add link",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (linkableObjects.isEmpty()) {
                     Text(
-                        text = "Bağlanacak kayıt yok",
+                        text = "No notes to link",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -677,7 +676,7 @@ fun NoteEditorScreen(
                                         )
                                     }
                                     Text(
-                                        text = obj.tags.firstOrNull()?.let { "#$it" } ?: "Not",
+                                        text = obj.tags.firstOrNull()?.let { "#$it" } ?: "Note",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -704,28 +703,28 @@ fun NoteEditorScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                EditorInsertRow(Icons.Filled.Title, "Başlık 1") { applyBlockKind(BlockKind.H1) }
-                EditorInsertRow(Icons.Filled.Title, "Başlık 2") { applyBlockKind(BlockKind.H2) }
-                EditorInsertRow(Icons.Filled.Image, "Görsel Ekle") {
+                EditorInsertRow(Icons.Filled.Title, "Heading 1") { applyBlockKind(BlockKind.H1) }
+                EditorInsertRow(Icons.Filled.Title, "Heading 2") { applyBlockKind(BlockKind.H2) }
+                EditorInsertRow(Icons.Filled.Image, "Add image") {
                     showInsertSheet = false
                     inlineImagePicker.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
                 }
-                EditorInsertRow(Icons.Filled.Screenshot, "Ekran Yakala / Kırp") {
+                EditorInsertRow(Icons.Filled.Screenshot, "Capture / crop screen") {
                     showInsertSheet = false
                     onSave(currentDraft(), false)
                     onOpenScreenshotAnnotator(null)
                 }
-                EditorInsertRow(Icons.Filled.CheckBox, "Yapılacak") { applyBlockKind(BlockKind.TODO) }
-                EditorInsertRow(Icons.Filled.FormatListBulleted, "Madde Listesi") { applyBlockKind(BlockKind.BULLET) }
-                EditorInsertRow(Icons.Filled.Code, "Kod Bloğu") { applyBlockKind(BlockKind.CODE) }
-                EditorInsertRow(Icons.Filled.FormatQuote, "Alıntı") { applyBlockKind(BlockKind.QUOTE) }
-                EditorInsertRow(Icons.Filled.Link, "Sayfa Bağla") {
+                EditorInsertRow(Icons.Filled.CheckBox, "To-do") { applyBlockKind(BlockKind.TODO) }
+                EditorInsertRow(Icons.Filled.FormatListBulleted, "Bullet list") { applyBlockKind(BlockKind.BULLET) }
+                EditorInsertRow(Icons.Filled.Code, "Code block") { applyBlockKind(BlockKind.CODE) }
+                EditorInsertRow(Icons.Filled.FormatQuote, "Quote") { applyBlockKind(BlockKind.QUOTE) }
+                EditorInsertRow(Icons.Filled.Link, "Link page") {
                     showInsertSheet = false
                     showObjectLinkPicker = true
                 }
-                EditorInsertRow(Icons.Filled.Mic, "Sesli Not") {
+                EditorInsertRow(Icons.Filled.Mic, "Voice note") {
                     showInsertSheet = false
                     onOpenVoiceCapture()
                 }
@@ -764,7 +763,7 @@ fun NoteEditorScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Geri",
+                            contentDescription = "Back",
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(22.dp)
                         )
@@ -796,7 +795,7 @@ fun NoteEditorScreen(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = if (viewMode == EditorViewMode.BLOCKS) "Düzenle" else "Önizleme",
+                            text = if (viewMode == EditorViewMode.BLOCKS) "Edit" else "Preview",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -852,7 +851,7 @@ fun NoteEditorScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.MoreHoriz,
-                                contentDescription = "Seçenekler",
+                                contentDescription = "Options",
                                 tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -864,27 +863,27 @@ fun NoteEditorScreen(
                         onDismissRequest = { showOverflowMenu = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text(if (isTaskTagged) "Nota Çevir" else "Göreve Çevir") },
+                            text = { Text(if (isTaskTagged) "Convert to note" else "Convert to task") },
                             leadingIcon = { Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             onClick = { toggleNoteTaskMode(); showOverflowMenu = false }
                         )
                         DropdownMenuItem(
-                            text = { Text(if (isPinned) "Sabitlemeyi Kaldır" else "Sabitle") },
+                            text = { Text(if (isPinned) "Unpin" else "Pin") },
                             leadingIcon = { Icon(Icons.Filled.PushPin, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             onClick = { isPinned = !isPinned; showOverflowMenu = false }
                         )
                         DropdownMenuItem(
-                            text = { Text("Tarih Ekle") },
+                            text = { Text("Add date") },
                             leadingIcon = { Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             onClick = { showOverflowMenu = false; showDatePicker = true }
                         )
                         DropdownMenuItem(
-                            text = { Text("Takvime Aktar") },
+                            text = { Text("Export to calendar") },
                             leadingIcon = { Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             onClick = { showOverflowMenu = false; onExportCalendar(currentDraft()) }
                         )
                         DropdownMenuItem(
-                            text = { Text("Sil", color = MaterialTheme.colorScheme.error) },
+                            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                             leadingIcon = { Icon(Icons.Filled.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp)) },
                             onClick = { showOverflowMenu = false; onDelete(item) }
                         )
@@ -916,14 +915,14 @@ fun NoteEditorScreen(
                             modifier = Modifier.weight(1f),
                             decorationBox = { inner ->
                                 if (inNoteQuery.isEmpty()) {
-                                    Text("Sayfada ara...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Search in page...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 inner()
                             }
                         )
                         Icon(
                             imageVector = Icons.Filled.Close,
-                            contentDescription = "Kapat",
+                            contentDescription = "Close",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .size(18.dp)
@@ -999,7 +998,7 @@ fun NoteEditorScreen(
                     decorationBox = { inner ->
                         if (title.isEmpty()) {
                             Text(
-                                text = "Başlık",
+                                text = "Title",
                                 style = MaterialTheme.typography.displaySmall.copy(
                                     fontSize = 31.sp,
                                     fontWeight = FontWeight.Bold
@@ -1034,7 +1033,7 @@ fun NoteEditorScreen(
                             ) {
                                 Icon(
                                     imageVector = if (isCompleted) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
-                                    contentDescription = if (isCompleted) "Tamamlandı" else "Görevi tamamla",
+                                    contentDescription = if (isCompleted) "Completed" else "Complete task",
                                     tint = if (isCompleted) PhosphorGreen else MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -1060,9 +1059,9 @@ fun NoteEditorScreen(
                             ) {
                                 Text(
                                     text = when {
-                                        isTaskTagged && isCompleted -> "TAMAMLANDI"
-                                        isTaskTagged -> "GÖREV"
-                                        else -> "NOT"
+                                        isTaskTagged && isCompleted -> "DONE"
+                                        isTaskTagged -> "TASK"
+                                        else -> "NOTE"
                                     },
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
@@ -1072,7 +1071,7 @@ fun NoteEditorScreen(
                                 )
                                 Icon(
                                     imageVector = Icons.Filled.SwapHoriz,
-                                    contentDescription = if (isTaskTagged) "Nota çevir" else "Göreve çevir",
+                                    contentDescription = if (isTaskTagged) "Convert to note" else "Convert to task",
                                     tint = (if (isTaskTagged && isCompleted) PhosphorGreen else MetaTypeGold).copy(alpha = 0.85f),
                                     modifier = Modifier.size(14.dp)
                                 )
@@ -1099,7 +1098,7 @@ fun NoteEditorScreen(
                     if (!item.sourceAppName.isNullOrBlank()) {
                         Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
                         Text(
-                            text = "Kaynak: ${item.sourceAppName}",
+                            text = "Source: ${item.sourceAppName}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.testTag("editor_source_app_label")
@@ -1147,14 +1146,14 @@ fun NoteEditorScreen(
                                 .testTag("editor_inline_tag_input"),
                             decorationBox = { inner ->
                                 if (newTagDraft.isEmpty()) {
-                                    Text("etiket...", style = MaterialTheme.typography.bodyMedium, color = MetaTagLilac.copy(alpha = 0.5f))
+                                    Text("tag...", style = MaterialTheme.typography.bodyMedium, color = MetaTagLilac.copy(alpha = 0.5f))
                                 }
                                 inner()
                             }
                         )
                     } else {
                         Text(
-                            text = "+ Etiket",
+                            text = "+ Tag",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             modifier = Modifier
@@ -1208,7 +1207,7 @@ fun NoteEditorScreen(
                     ) {
                         Icon(
                             imageVector = if (isPlayingThis) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (isPlayingThis) "Durdur" else "Oynat",
+                            contentDescription = if (isPlayingThis) "Pause" else "Play",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -1286,7 +1285,7 @@ fun NoteEditorScreen(
                                         Text(activeAiModelName, style = MaterialTheme.typography.titleSmall)
                                     }
                                     Text(
-                                        text = "Kapat",
+                                        text = "Close",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.clickable { showAiPanel = false }
@@ -1313,7 +1312,7 @@ fun NoteEditorScreen(
                                         color = MaterialTheme.colorScheme.background
                                     ) {
                                         Text(
-                                            text = "+ Görev: ${act.title}",
+                                            text = "+ Task: ${act.title}",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -1494,7 +1493,7 @@ fun NoteEditorScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Search,
-                        contentDescription = "Sayfada ara",
+                        contentDescription = "Search in page",
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(20.dp)
                     )
@@ -1519,7 +1518,7 @@ fun NoteEditorScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Image,
-                        contentDescription = "Görsel ekle",
+                        contentDescription = "Add image",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
@@ -1540,7 +1539,7 @@ fun NoteEditorScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Add,
-                        contentDescription = "Blok ekle",
+                        contentDescription = "Insert block",
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(22.dp)
                     )
@@ -1573,7 +1572,7 @@ private fun InlineImageBlock(
     ) {
         Image(
             bitmap = bitmap.asImageBitmap(),
-            contentDescription = "Not görseli",
+            contentDescription = "Note image",
             contentScale = ContentScale.FillWidth,
             modifier = Modifier.fillMaxWidth()
         )
@@ -1593,7 +1592,7 @@ private fun InlineImageBlock(
                     color = Color.Black.copy(alpha = 0.75f)
                 ) {
                     Text(
-                        text = "Düzenle",
+                        text = "Edit",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -1609,7 +1608,7 @@ private fun InlineImageBlock(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = "Görseli kaldır",
+                        contentDescription = "Remove image",
                         tint = Color.White,
                         modifier = Modifier
                             .padding(6.dp)
@@ -1748,7 +1747,7 @@ private fun AnytypeBlockRow(
                 ) {
                     Icon(
                         imageVector = if (block.checked) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
-                        contentDescription = if (block.checked) "Tamamlandı" else "Tamamla",
+                        contentDescription = if (block.checked) "Completed" else "Complete",
                         tint = if (block.checked) PhosphorGreen else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(19.dp)
                     )
@@ -1826,13 +1825,13 @@ private fun AnytypeBlockRow(
                 if (block.text.isEmpty() && isFocused) {
                     Text(
                         text = when (block.kind) {
-                            BlockKind.H1 -> "Başlık"
-                            BlockKind.H2 -> "Alt başlık"
-                            BlockKind.TODO -> "Yapılacak"
-                            BlockKind.BULLET -> "Liste"
-                            BlockKind.CODE -> "Kod"
-                            BlockKind.QUOTE -> "Alıntı"
-                            else -> "Yazın veya / girin"
+                            BlockKind.H1 -> "Heading"
+                            BlockKind.H2 -> "Subheading"
+                            BlockKind.TODO -> "To-do"
+                            BlockKind.BULLET -> "List item"
+                            BlockKind.CODE -> "Code"
+                            BlockKind.QUOTE -> "Quote"
+                            else -> "Type or enter /"
                         },
                         style = baseStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f))
                     )

@@ -102,11 +102,11 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 enum class MarkupTool(val labelTr: String) {
-    CROP("Alan"),
-    PEN("Kalem"),
-    HIGHLIGHT("Vurgu"),
-    RECT("Kutu"),
-    REDACT("Gizle")
+    CROP("Area"),
+    PEN("Pen"),
+    HIGHLIGHT("Highlight"),
+    RECT("Box"),
+    REDACT("Redact")
 }
 
 private data class MarkupStroke(
@@ -362,7 +362,7 @@ fun ScreenshotAnnotatorScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = "Kapat",
+                        contentDescription = "Close",
                         tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )
@@ -393,7 +393,7 @@ fun ScreenshotAnnotatorScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Undo,
-                                contentDescription = "Geri al",
+                                contentDescription = "Undo",
                                 tint = Color.White,
                                 modifier = Modifier.size(19.dp)
                             )
@@ -425,7 +425,7 @@ fun ScreenshotAnnotatorScreen(
                             } else {
                                 Icon(
                                     imageVector = Icons.Filled.DocumentScanner,
-                                    contentDescription = "Seçili alandan metin oku",
+                                    contentDescription = "Read text from selected area",
                                     tint = if (attachOcrToNote) NetNotOrange else Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -454,7 +454,7 @@ fun ScreenshotAnnotatorScreen(
                             color = Color(0xFF1C1C1E)
                         ) {
                             Text(
-                                text = "Kırp",
+                                text = "Crop",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = Color.White,
                                 modifier = Modifier
@@ -491,12 +491,12 @@ fun ScreenshotAnnotatorScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Check,
-                                contentDescription = "Kaydet",
+                                contentDescription = "Save",
                                 tint = Color.Black,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Kaydet",
+                                text = "Save",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 color = Color.Black
                             )
@@ -545,7 +545,7 @@ fun ScreenshotAnnotatorScreen(
                                 )
                                 Spacer(modifier = Modifier.size(8.dp))
                                 Text(
-                                    text = "Ekran Yakala",
+                                    text = "Capture screen",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = Color.Black
                                 )
@@ -580,7 +580,7 @@ fun ScreenshotAnnotatorScreen(
                             )
                             Spacer(modifier = Modifier.size(8.dp))
                             Text(
-                                text = "Galeriden Seç",
+                                text = "Choose from gallery",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Color.White
                             )
@@ -590,7 +590,7 @@ fun ScreenshotAnnotatorScreen(
             } else {
                 Image(
                     bitmap = bmp.asImageBitmap(),
-                    contentDescription = "Yakalama",
+                    contentDescription = "Capture",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -781,7 +781,7 @@ fun ScreenshotAnnotatorScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (cropRectNorm != null) "Seçili Alan Metni" else "Okunan Metin",
+                            text = if (cropRectNorm != null) "Selected area text" else "Extracted text",
                             style = MaterialTheme.typography.titleSmall,
                             color = Color.White
                         )
@@ -805,12 +805,12 @@ fun ScreenshotAnnotatorScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.ContentCopy,
-                                            contentDescription = "Kopyala",
+                                            contentDescription = "Copy",
                                             tint = Color.White,
                                             modifier = Modifier.size(13.dp)
                                         )
                                         Text(
-                                            text = if (copiedNotice) "Kopyalandı" else "Kopyala",
+                                            text = if (copiedNotice) "Copied" else "Copy",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Color.White
                                         )
@@ -827,7 +827,7 @@ fun ScreenshotAnnotatorScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
-                                    contentDescription = "Kapat",
+                                    contentDescription = "Close",
                                     tint = Color(0xFF9A9A9E),
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -837,7 +837,7 @@ fun ScreenshotAnnotatorScreen(
 
                     if (extractedOcrText.isBlank()) {
                         Text(
-                            text = "Metin bulunamadı",
+                            text = "No text found",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFF9A9A9E)
                         )
@@ -861,7 +861,7 @@ fun ScreenshotAnnotatorScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Nota ekle",
+                                text = "Attach to note",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color.White
                             )
@@ -902,7 +902,7 @@ fun ScreenshotAnnotatorScreen(
                         decorationBox = { inner ->
                             if (caption.isEmpty()) {
                                 Text(
-                                    text = "Not ekle...",
+                                    text = "Add a note...",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = Color(0xFF777A82)
                                 )

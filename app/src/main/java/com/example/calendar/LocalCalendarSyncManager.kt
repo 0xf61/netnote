@@ -108,7 +108,7 @@ object LocalCalendarSyncManager {
                 val idxAccess = cursor.getColumnIndex(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL)
                 while (cursor.moveToNext()) {
                     val id = if (idxId >= 0) cursor.getLong(idxId) else continue
-                    val displayName = if (idxName >= 0) cursor.getString(idxName).orEmpty() else "Takvim"
+                    val displayName = if (idxName >= 0) cursor.getString(idxName).orEmpty() else "Calendar"
                     val accName = if (idxAcc >= 0) cursor.getString(idxAcc).orEmpty() else ""
                     val accType = if (idxType >= 0) cursor.getString(idxType).orEmpty() else ""
                     val color = if (idxColor >= 0) cursor.getInt(idxColor) else 0xFFFF6611.toInt()
@@ -118,7 +118,7 @@ object LocalCalendarSyncManager {
                     accounts.add(
                         DeviceCalendarAccount(
                             id = id,
-                            displayName = displayName.ifBlank { accName.ifBlank { "Takvim" } },
+                            displayName = displayName.ifBlank { accName.ifBlank { "Calendar" } },
                             accountName = accName,
                             accountType = accType,
                             color = color,
@@ -148,7 +148,7 @@ object LocalCalendarSyncManager {
         rangeEndMillis: Long
     ): CalendarSyncReport {
         if (!hasCalendarPermission(context)) {
-            return CalendarSyncReport(errorMessage = "Takvim okuma izni verilmedi")
+            return CalendarSyncReport(errorMessage = "Calendar read permission not granted")
         }
 
         val accounts = listDeviceCalendars(context)
@@ -221,7 +221,7 @@ object LocalCalendarSyncManager {
                             startMillis = startMs,
                             endMillis = endMs,
                             allDay = allDay,
-                            calendarName = calName.ifBlank { acc?.displayName ?: "Takvim" },
+                            calendarName = calName.ifBlank { acc?.displayName ?: "Calendar" },
                             accountName = acc?.accountName.orEmpty(),
                             calendarColor = if (color == 0) 0xFFFF6611.toInt() else color,
                             isGoogleCalendar = acc?.isGoogle == true
@@ -288,7 +288,7 @@ object LocalCalendarSyncManager {
                                 startMillis = startMs,
                                 endMillis = endMs,
                                 allDay = allDay,
-                                calendarName = acc?.displayName ?: "Takvim",
+                                calendarName = acc?.displayName ?: "Calendar",
                                 accountName = acc?.accountName.orEmpty(),
                                 calendarColor = if (color == 0) 0xFFFF6611.toInt() else color,
                                 isGoogleCalendar = acc?.isGoogle == true
@@ -335,11 +335,11 @@ object LocalCalendarSyncManager {
         val endMs = item.endTimeMillis ?: (startMs + 45 * 60 * 1000L)
 
         val exportTitle = when (item.calendarVisibility) {
-            CalendarVisibility.SPACE_BUSY -> "Meşgul (NetNot)"
-            else -> item.title.ifBlank { "NetNot Görevi" }
+            CalendarVisibility.SPACE_BUSY -> "Busy (NetNot)"
+            else -> item.title.ifBlank { "NetNot Task" }
         }
         val exportDesc = when (item.calendarVisibility) {
-            CalendarVisibility.SPACE_BUSY -> "NetNot şifreli zaman bloğu"
+            CalendarVisibility.SPACE_BUSY -> "NetNot encrypted time block"
             else -> item.content.take(280)
         }
 
@@ -358,7 +358,7 @@ object LocalCalendarSyncManager {
         }.getOrDefault(false)
 
         return if (inserted) {
-            if (target.isGoogle) "Google Takvim (${target.accountName.ifBlank { target.displayName }})"
+            if (target.isGoogle) "Google Calendar (${target.accountName.ifBlank { target.displayName }})"
             else target.displayName
         } else null
     }

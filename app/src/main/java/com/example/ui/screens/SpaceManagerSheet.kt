@@ -115,11 +115,11 @@ fun SpaceManagerSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("SPACES & ANAHTAR ZİNCİRİ", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    Text("Zero-Knowledge Ekip Alanları & ACL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("SPACES & KEYCHAIN", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Text("Zero-knowledge team spaces & ACL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "Kapat")
+                    Icon(Icons.Filled.Close, contentDescription = "Close")
                 }
             }
 
@@ -138,7 +138,7 @@ fun SpaceManagerSheet(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Açık anahtarınızı ekip arkadaşlarınızla paylaşın; Space_Key bu anahtarla asimetrik (RSA-OAEP-SHA256) olarak sarılarak yalnızca sizin cihazınızda çözülür.",
+                    text = "Share your public key with teammates. Space keys are wrapped with RSA-OAEP-SHA256 so only your device can unwrap them.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -146,7 +146,7 @@ fun SpaceManagerSheet(
                 OutlinedButton(
                     onClick = {
                         clipboard.setText(AnnotatedString(rootPublicKeyB64))
-                        onCopyFeedback("Root Public Key kopyalandı")
+                        onCopyFeedback("Root public key copied")
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -157,13 +157,13 @@ fun SpaceManagerSheet(
                 ) {
                     Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("AÇIK ANAHTARI KOPYALA", style = MaterialTheme.typography.labelLarge)
+                    Text("COPY PUBLIC KEY", style = MaterialTheme.typography.labelLarge)
                 }
             }
 
             // 2. Create New Encrypted Space
             NothingCard {
-                Text("YENİ ŞİFRELİ SPACE OLUŞTUR", style = MaterialTheme.typography.titleSmall)
+                Text("CREATE ENCRYPTED SPACE", style = MaterialTheme.typography.titleSmall)
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -177,7 +177,7 @@ fun SpaceManagerSheet(
                             .weight(1f)
                             .testTag("new_space_name_input"),
                         singleLine = true,
-                        placeholder = { Text("Örn: Yazılım Ekibi", style = MaterialTheme.typography.bodySmall) }
+                        placeholder = { Text("e.g. Engineering", style = MaterialTheme.typography.bodySmall) }
                     )
                     Button(
                         onClick = {
@@ -194,7 +194,7 @@ fun SpaceManagerSheet(
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("EKLE", style = MaterialTheme.typography.labelMedium)
+                        Text("ADD", style = MaterialTheme.typography.labelMedium)
                     }
                 }
 
@@ -223,13 +223,13 @@ fun SpaceManagerSheet(
                                         color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "v${sp.keyVersion} · ${sp.memberCount} üye · KF:${sp.keyFingerprint}",
+                                        text = "v${sp.keyVersion} · ${sp.memberCount} members · KF:${sp.keyFingerprint}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (selected) MaterialTheme.colorScheme.background.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 Text(
-                                    text = if (selected) "AKTİF" else "SEÇ",
+                                    text = if (selected) "ACTIVE" else "SELECT",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -247,7 +247,7 @@ fun SpaceManagerSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("${activeSpace.name.uppercase()} · ÜYE & ACL", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("${activeSpace.name.uppercase()} · MEMBERS & ACL", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         Text("KEY v${activeSpace.keyVersion}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                     }
                     Spacer(modifier = Modifier.height(10.dp))
@@ -263,13 +263,13 @@ fun SpaceManagerSheet(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (isMe) "${member.email} (Siz)" else member.email,
+                                    text = if (isMe) "${member.email} (You)" else member.email,
                                     style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${member.role.labelTr} · PK:${member.publicKeyFingerprint} · Sarılı:${member.encryptedKeyPreview}",
+                                    text = "${member.role.labelTr} · PK:${member.publicKeyFingerprint} · Wrapped:${member.encryptedKeyPreview}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -283,7 +283,7 @@ fun SpaceManagerSheet(
                                 ) {
                                     Icon(
                                         Icons.Filled.PersonRemove,
-                                        contentDescription = "Üyeyi çıkar ve Space anahtarını döndür",
+                                        contentDescription = "Remove member and rotate space key",
                                         tint = NothingRed
                                     )
                                 }
@@ -293,7 +293,7 @@ fun SpaceManagerSheet(
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text("ÜYE DAVET ET (RSA-OAEP ANAHTAR SARMA)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("INVITE MEMBER (RSA-OAEP KEY WRAP)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(6.dp))
                     OutlinedTextField(
                         value = inviteEmail,
@@ -302,7 +302,7 @@ fun SpaceManagerSheet(
                             .fillMaxWidth()
                             .testTag("invite_member_email"),
                         singleLine = true,
-                        placeholder = { Text("mehmet@sirket.com", style = MaterialTheme.typography.bodySmall) }
+                        placeholder = { Text("alex@company.com", style = MaterialTheme.typography.bodySmall) }
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     OutlinedTextField(
@@ -310,7 +310,7 @@ fun SpaceManagerSheet(
                         onValueChange = { invitePubKey = it },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        placeholder = { Text("Açık anahtar (boş bırakılırsa yerel test anahtarı üretilir)", style = MaterialTheme.typography.bodySmall) }
+                        placeholder = { Text("Public key (leave blank for local test key)", style = MaterialTheme.typography.bodySmall) }
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
@@ -352,7 +352,7 @@ fun SpaceManagerSheet(
                     ) {
                         Icon(Icons.Filled.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("DAVET ET & ANAHTARI PAYLAŞ", style = MaterialTheme.typography.labelLarge)
+                        Text("INVITE & SHARE KEY", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -361,7 +361,7 @@ fun SpaceManagerSheet(
             NothingCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Filled.Smartphone, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                    Text("BAĞLI CİHAZLAR & EŞLEŞTİRME", style = MaterialTheme.typography.titleSmall)
+                    Text("LINKED DEVICES & PAIRING", style = MaterialTheme.typography.titleSmall)
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 devices.forEach { dev ->
@@ -374,7 +374,7 @@ fun SpaceManagerSheet(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (dev.isCurrentDevice) "${dev.deviceName} (Bu cihaz)" else dev.deviceName,
+                                text = if (dev.isCurrentDevice) "${dev.deviceName} (This device)" else dev.deviceName,
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Text(
@@ -385,7 +385,7 @@ fun SpaceManagerSheet(
                         }
                         if (!dev.isCurrentDevice) {
                             IconButton(onClick = { onRevokeDevice(dev.deviceId) }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Cihazı çıkar", tint = NothingRed)
+                                Icon(Icons.Filled.Close, contentDescription = "Remove device", tint = NothingRed)
                             }
                         }
                     }
@@ -403,7 +403,7 @@ fun SpaceManagerSheet(
                 ) {
                     Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("PIN KORUMALI EŞLEŞTİRME KODU ÜRET", style = MaterialTheme.typography.labelLarge)
+                    Text("GENERATE PIN PAIRING CODE", style = MaterialTheme.typography.labelLarge)
                 }
 
                 if (lastPairingPin != null && lastPairingToken != null) {
@@ -424,19 +424,19 @@ fun SpaceManagerSheet(
                             OutlinedButton(
                                 onClick = {
                                     clipboard.setText(AnnotatedString(lastPairingToken))
-                                    onCopyFeedback("Şifreli eşleştirme paketi kopyalandı (PIN: $lastPairingPin)")
+                                    onCopyFeedback("Encrypted pairing bundle copied (PIN: $lastPairingPin)")
                                 },
                                 modifier = Modifier.height(48.dp),
                                 shape = CircleShape
                             ) {
-                                Text("PAKETİ KOPYALA", style = MaterialTheme.typography.labelMedium)
+                                Text("COPY BUNDLE", style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
-                Text("BAŞKA CİHAZDAN EŞLEŞTİRME AL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("PAIR FROM ANOTHER DEVICE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -469,7 +469,7 @@ fun SpaceManagerSheet(
                 ) {
                     Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("CİHAZI BAĞLA", style = MaterialTheme.typography.labelLarge)
+                    Text("LINK DEVICE", style = MaterialTheme.typography.labelLarge)
                 }
             }
 

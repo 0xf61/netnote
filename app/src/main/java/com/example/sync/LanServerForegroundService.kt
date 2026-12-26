@@ -94,10 +94,10 @@ class LanServerForegroundService : Service() {
             if (existing == null) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
-                    "LAN Web UI & Eşitleme",
+                    "LAN Web UI & Sync",
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
-                    description = "Yerel ağdaki şifreli HTTPS Web arayüzü sunucusunu aktif tutar."
+                    description = "Keeps the encrypted HTTPS Web UI server active on your local network."
                     setShowBadge(false)
                 }
                 mgr.createNotificationChannel(channel)
@@ -123,12 +123,12 @@ class LanServerForegroundService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("NetNot LAN Web UI Aktif (HTTPS)")
+            .setContentTitle("NetNot LAN Web UI Active (HTTPS)")
             .setContentText(url)
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(openAppIntent)
-            .addAction(0, "Durdur", stopIntent)
+            .addAction(0, "Stop", stopIntent)
             .build()
     }
 }

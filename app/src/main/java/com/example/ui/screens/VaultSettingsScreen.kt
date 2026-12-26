@@ -111,7 +111,7 @@ fun VaultSettingsScreen(
     onCancelCalibrateKey: () -> Unit,
     onSaveRemoteAiConfig: (RemoteAiConfig) -> Unit = {},
     onTestRemoteAiConnection: (RemoteAiConfig, (Result<String>) -> Unit) -> Unit = { _, cb ->
-        cb(Result.failure(IllegalStateException("Bağlantı testi yapılandırılmadı")))
+        cb(Result.failure(IllegalStateException("Connection test not configured")))
     },
     onWidgetPrivacyMaskChange: (Boolean) -> Unit,
     onDeviceAliasChange: (String) -> Unit,
@@ -200,7 +200,7 @@ fun VaultSettingsScreen(
     if (showImportDialog) {
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
-            title = { Text("Anahtar İçe Aktar", style = MaterialTheme.typography.titleLarge) },
+            title = { Text("Import key", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -209,11 +209,11 @@ fun VaultSettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2,
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FiraCodeFontFamily),
-                        placeholder = { Text("12 kelime") }
+                        placeholder = { Text("12 words") }
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = reEncryptLocal, onCheckedChange = { reEncryptLocal = it })
-                        Text("Yerel kayıtları yeniden şifrele", style = MaterialTheme.typography.bodySmall)
+                        Text("Re-encrypt local items", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
@@ -224,9 +224,9 @@ fun VaultSettingsScreen(
                         showImportDialog = false
                         importInput = ""
                     }
-                ) { Text("Etkinleştir") }
+                ) { Text("Activate") }
             },
-            dismissButton = { TextButton(onClick = { showImportDialog = false }) { Text("İptal") } }
+            dismissButton = { TextButton(onClick = { showImportDialog = false }) { Text("Cancel") } }
         )
     }
 
@@ -257,7 +257,7 @@ fun VaultSettingsScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Temel Yerel AI (OCR + Kural Motoru)",
+                            text = "On-device AI (OCR + Rules)",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -279,7 +279,7 @@ fun VaultSettingsScreen(
                                 modifier = Modifier.size(12.dp)
                             )
                             Text(
-                                text = "AKTİF",
+                                text = "ACTIVE",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = FiraCodeFontFamily,
                                     fontWeight = FontWeight.Bold
@@ -292,13 +292,13 @@ fun VaultSettingsScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Aktif · Hafif & Çevrimdışı",
+                    text = "Active · Lightweight & offline",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = PhosphorGreen
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = "NetNot Yerel AI v2 (ML Kit OCR + Görsel Etiketleme + TR/EN StructuredAiPipeline) cihazınızda ek indirme gerektirmeden çalışır. Ağır yerel model indirmeleri kaldırıldı.",
+                    text = "NetNot Local AI v2 (ML Kit OCR + image labeling + structured pipeline) runs on your device with no downloads required.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -325,14 +325,14 @@ fun VaultSettingsScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Harici Vision AI (Ollama / OpenRouter)",
+                            text = "Remote Vision AI (Ollama / OpenRouter)",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                     Text(
-                        text = if (settings.remoteAiConfig.isConfigured) "AKTİF" else "OPSİYONEL",
+                        text = if (settings.remoteAiConfig.isConfigured) "ACTIVE" else "OPTIONAL",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FiraCodeFontFamily),
                         color = if (settings.remoteAiConfig.isConfigured) PhosphorGreen else MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -340,7 +340,7 @@ fun VaultSettingsScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Görselleri ve 'Notlarına Sor' sohbetini yerel Ollama sunucunuzda veya OpenRouter / OpenAI uyumlu API ile analiz edin. Hata olursa otomatik olarak çevrimdışı ML Kit OCR + kural motoruna düşer.",
+                    text = "Analyze images and chat with your notes using local Ollama or an OpenRouter / OpenAI-compatible API. Automatically falls back to offline OCR if unreachable.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -414,7 +414,7 @@ fun VaultSettingsScreen(
                             },
                             label = {
                                 Text(
-                                    if (remoteProvider == RemoteAiProvider.OLLAMA) "API Key (opsiyonel)" else "API Key"
+                                    if (remoteProvider == RemoteAiProvider.OLLAMA) "API key (optional)" else "API key"
                                 )
                             },
                             placeholder = { Text("sk-...") },
@@ -428,7 +428,7 @@ fun VaultSettingsScreen(
                                 IconButton(onClick = { showRemoteApiKey = !showRemoteApiKey }) {
                                     Icon(
                                         imageVector = if (showRemoteApiKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                        contentDescription = if (showRemoteApiKey) "Gizle" else "Göster",
+                                        contentDescription = if (showRemoteApiKey) "Hide" else "Show",
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -446,7 +446,7 @@ fun VaultSettingsScreen(
                                 remoteTestSuccess = null
                                 remoteTestMessage = null
                             },
-                            label = { Text("Vision Model Adı") },
+                            label = { Text("Vision model name") },
                             placeholder = { Text(remoteProvider.defaultModel) },
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FiraCodeFontFamily),
@@ -486,7 +486,7 @@ fun VaultSettingsScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "Kaydet",
+                                    text = "Save",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )
@@ -503,7 +503,7 @@ fun VaultSettingsScreen(
                                         isTestingRemoteAi = false
                                         remoteTestSuccess = res.isSuccess
                                         remoteTestMessage = res.getOrElse {
-                                            it.localizedMessage ?: "Bağlantı başarısız"
+                                            it.localizedMessage ?: "Connection failed"
                                         }
                                     }
                                 }
@@ -531,7 +531,7 @@ fun VaultSettingsScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                 }
                                 Text(
-                                    text = if (isTestingRemoteAi) "Test..." else "Bağlantıyı Test Et",
+                                    text = if (isTestingRemoteAi) "Testing..." else "Test connection",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -561,7 +561,7 @@ fun VaultSettingsScreen(
                         color = MaterialTheme.colorScheme.background
                     ) {
                         Text(
-                            text = "Değişikliği Kaydet (Kapat)",
+                            text = "Save & disable",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
@@ -583,10 +583,10 @@ fun VaultSettingsScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.Smartphone, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                        Text("Güç Tuşu & Hızlı Yakala", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                        Text("Power button & quick capture", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
                     }
                     Text(
-                        text = "ASİSTAN",
+                        text = "ASSISTANT",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FiraCodeFontFamily),
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -595,12 +595,12 @@ fun VaultSettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "Dijital Asistan (Güç Tuşuna Uzun Basma)",
+                    text = "Digital assistant (hold power button)",
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "NetNot'u varsayılan dijital asistan olarak atayın. Güç tuşuna uzun basınca mevcut uygulamanın üzerinde Hızlı Yakala (ACTION_ASSIST) doğrudan açılır; tek dokunuşla ekran görüntüsü yakalayabilir veya sesli/yazılı not ekleyebilirsiniz.",
+                    text = "Set NetNot as your default digital assistant. Long-pressing the power button opens Quick Capture over any app to snap a screenshot or save a voice/text note.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -620,7 +620,7 @@ fun VaultSettingsScreen(
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("Asistan Ata", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
+                            Text("Set assistant", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
                         }
                     }
 
@@ -644,7 +644,7 @@ fun VaultSettingsScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Test Et",
+                                text = "Test",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -657,21 +657,21 @@ fun VaultSettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "Asistan & İzin Durumu",
+                    text = "Permissions",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
                 PermissionStatusRow(
-                    title = "Dijital Asistan (Güç Tuşu)",
+                    title = "Digital assistant (Power button)",
                     subtitle = if (isDefaultAssistant) {
-                        "Güç tuşuna uzun basınca Hızlı Yakala (ACTION_ASSIST) doğrudan açılır"
+                        "Long-press power button opens Quick Capture"
                     } else {
-                        "Güç tuşuna uzun basınca açılması için NetNot'u seçin"
+                        "Select NetNot to launch on power button hold"
                     },
                     isGranted = isDefaultAssistant,
-                    actionLabel = if (isDefaultAssistant) "Açık" else "Ata",
+                    actionLabel = if (isDefaultAssistant) "On" else "Set",
                     testTag = "status_digital_assistant",
                     onClick = { DigitalAssistantHelper.openAssistantSettings(context) }
                 )
@@ -679,14 +679,14 @@ fun VaultSettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 PermissionStatusRow(
-                    title = "Sessiz Ekran Yakalama (Erişilebilirlik)",
+                    title = "Silent screenshot (Accessibility)",
                     subtitle = if (hasSilentAccessibility) {
-                        "Diyalogsuz anlık tam ekran SS aktif (tuş yakalama kapalı)"
+                        "Instant capture without system prompt"
                     } else {
-                        "Her seferinde ekran paylaşım diyaloğu çıkmadan sessiz SS almak için açın"
+                        "Enable to capture silently without the screen-share dialog"
                     },
                     isGranted = hasSilentAccessibility,
-                    actionLabel = if (hasSilentAccessibility) "Açık" else "Aç",
+                    actionLabel = if (hasSilentAccessibility) "On" else "Enable",
                     testTag = "btn_accessibility_screenshot_settings",
                     onClick = { NetNotAccessibilityService.openAccessibilitySettings(context) }
                 )
@@ -694,10 +694,10 @@ fun VaultSettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 PermissionStatusRow(
-                    title = "Mikrofon İzni (Sesli Not)",
-                    subtitle = if (hasMicPermission) "Overlay içinde tek dokunuş / basılı tut kayıt hazır" else "Anlık sesli not için izin gerekli",
+                    title = "Microphone (Voice notes)",
+                    subtitle = if (hasMicPermission) "Ready for quick voice capture in overlay" else "Required for instant voice notes",
                     isGranted = hasMicPermission,
-                    actionLabel = if (hasMicPermission) "Açık" else "İzin Ver",
+                    actionLabel = if (hasMicPermission) "On" else "Allow",
                     testTag = "btn_mic_permission_settings",
                     onClick = { micPermLauncher.launch(Manifest.permission.RECORD_AUDIO) }
                 )
@@ -705,10 +705,10 @@ fun VaultSettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 PermissionStatusRow(
-                    title = "Kaynak Uygulama Algılama",
-                    subtitle = if (hasUsageAccess) "Ön plandaki uygulama otomatik eklenir" else "Tüm yakalamalar için kullanım erişimi ver",
+                    title = "Source app detection",
+                    subtitle = if (hasUsageAccess) "Active app is tagged automatically" else "Grant usage access to tag captures",
                     isGranted = hasUsageAccess,
-                    actionLabel = if (hasUsageAccess) "Açık" else "İzin Ver",
+                    actionLabel = if (hasUsageAccess) "On" else "Allow",
                     testTag = "btn_usage_access_settings",
                     onClick = { SourceAppResolver.openUsageStatsSettings(context) }
                 )
@@ -716,10 +716,10 @@ fun VaultSettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 PermissionStatusRow(
-                    title = "Takvim İzni (Otomatik Görev/Etkinlik)",
-                    subtitle = if (hasCalendarPermission) "AI tarih tespitleri takvime otomatik eklenir" else "Otomatik takvim eşitlemesi için izin ver",
+                    title = "Calendar (Auto tasks & events)",
+                    subtitle = if (hasCalendarPermission) "Detected dates sync to your calendar" else "Allow access for automatic calendar sync",
                     isGranted = hasCalendarPermission,
-                    actionLabel = if (hasCalendarPermission) "Açık" else "İzin Ver",
+                    actionLabel = if (hasCalendarPermission) "On" else "Allow",
                     testTag = "btn_calendar_permission_settings",
                     onClick = {
                         calendarPermLauncher.launch(
@@ -740,10 +740,10 @@ fun VaultSettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Alanlar & Cihazlar", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                    Text("Spaces & devices", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Yönet",
+                        contentDescription = "Manage",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
@@ -759,7 +759,7 @@ fun VaultSettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Kurtarma Anahtarı", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                    Text("Recovery key", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
                     Text(
                         text = vaultFingerprint.take(8),
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FiraCodeFontFamily),
@@ -814,13 +814,13 @@ fun VaultSettingsScreen(
                         ) {
                             Icon(if (revealPhrase) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text(if (revealPhrase) "Gizle" else "Göster", style = MaterialTheme.typography.labelMedium)
+                            Text(if (revealPhrase) "Hide" else "Show", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     Surface(
                         onClick = {
                             clipboard.setText(AnnotatedString(recoveryPhrase))
-                            onCopyFeedback("Anahtar kopyalandı")
+                            onCopyFeedback("Key copied")
                         },
                         modifier = Modifier.weight(1f),
                         shape = CircleShape,
@@ -835,7 +835,7 @@ fun VaultSettingsScreen(
                         ) {
                             Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("Kopyala", style = MaterialTheme.typography.labelMedium)
+                            Text("Copy", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     Surface(
@@ -853,7 +853,7 @@ fun VaultSettingsScreen(
                         ) {
                             Icon(Icons.Filled.Key, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("Aktar", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary)
+                            Text("Import", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary)
                         }
                     }
                 }
@@ -879,7 +879,7 @@ fun VaultSettingsScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Şifreli Yedek (E2E)",
+                            text = "Encrypted backup (E2E)",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                         )
                     }
@@ -892,7 +892,7 @@ fun VaultSettingsScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Tüm notlar, etiketler, tarihler ve ekler kasa anahtarınızla şifrelenerek dışa veya içe aktarılır. Yedek dosyasında düz metin yer almaz.",
+                    text = "Notes, tags, dates, and attachments are encrypted with your vault key. No plaintext is stored in the backup file.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -923,13 +923,13 @@ fun VaultSettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Upload,
-                                contentDescription = "Şifreli Dışa Aktar",
+                                contentDescription = "Export encrypted backup",
                                 tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Dışa Aktar",
+                                text = "Export",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
@@ -957,13 +957,13 @@ fun VaultSettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Download,
-                                contentDescription = "Şifreli İçe Aktar",
+                                contentDescription = "Import encrypted backup",
                                 tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "İçe Aktar",
+                                text = "Import",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -976,7 +976,7 @@ fun VaultSettingsScreen(
         // 5. Appearance, Widget Privacy & Device Name
         item {
             NothingCard {
-                Text("Görünüm", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                Text("Appearance", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1013,7 +1013,7 @@ fun VaultSettingsScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
                         Icon(Icons.Filled.Widgets, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                        Text("Widget gizlilik", style = MaterialTheme.typography.bodyLarge)
+                        Text("Widget privacy", style = MaterialTheme.typography.bodyLarge)
                     }
                     Switch(
                         checked = settings.widgetPrivacyMask,
@@ -1045,7 +1045,7 @@ fun VaultSettingsScreen(
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             decorationBox = { inner ->
                                 if (aliasDraft.isEmpty()) {
-                                    Text("Cihaz adı", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Device name", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 inner()
                             }
@@ -1054,13 +1054,13 @@ fun VaultSettingsScreen(
                     Surface(
                         onClick = {
                             onDeviceAliasChange(aliasDraft)
-                            onCopyFeedback("Kaydedildi")
+                            onCopyFeedback("Saved")
                         },
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.background
                     ) {
                         Text(
-                            text = "Kaydet",
+                            text = "Save",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier

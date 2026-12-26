@@ -39,7 +39,7 @@ object VaultBackupManager {
         context: Context,
         repository: VaultRepository
     ): BackupExportResult = withContext(Dispatchers.IO) {
-        require(repository.crypto.isUnlocked()) { "Kasa kilidi açık değil" }
+        require(repository.crypto.isUnlocked()) { "Vault is not unlocked" }
 
         val activeItems = repository.getAllActiveItemsSnapshot()
         val itemsArray = JSONArray()
@@ -118,34 +118,34 @@ object VaultBackupManager {
         rawFileContent: String
     ): BackupImportResult = withContext(Dispatchers.IO) {
         if (!repository.crypto.isUnlocked()) {
-            return@withContext BackupImportResult.Error("Kasa kilidi açık değil")
+            return@withContext BackupImportResult.Error("Vault is not unlocked")
         }
 
         val outer = runCatching { JSONObject(rawFileContent.trim()) }.getOrNull()
-            ?: return@withContext BackupImportResult.Error("Geçersiz yedek dosyası formatı")
+            ?: return@withContext BackupImportResult.Error("Invalid backup file format")
 
         val format = outer.optString("format", "")
         val encryptedPayload = outer.optString("encryptedPayload", "")
         if (format != BACKUP_FORMAT || encryptedPayload.isBlank()) {
-            return@withContext BackupImportResult.Error("Bu dosya geçerli bir NetNot E2E yedeği değil")
+            return@withContext BackupImportResult.Error("This file is not a valid NetNot E2E backup")
         }
 
         val expectedHash = outer.optString("ciphertextSha256", "")
         if (expectedHash.isNotBlank()) {
             val actualHash = repository.crypto.sha256Hex(encryptedPayload)
             if (!actualHash.equals(expectedHash, ignoreCase = true)) {
-                return@withContext BackupImportResult.Error("Yedek dosyası bütünlük doğrulamasından geçemedi (bozulmuş dosya)")
+                return@withContext BackupImportResult.Error("Backup file failed integrity check (corrupted file)")
             }
         }
 
         // Authenticate & decrypt using the active Vault Master Key (AES-256-GCM tag verification)
         val decryptedPlaintext = repository.crypto.decryptPayload(encryptedPayload)
             ?: return@withContext BackupImportResult.Error(
-                "Şifre çözülemedi: Bu yedek farklı bir 12 kelimelik kasa anahtarıyla oluşturulmuş"
+                "Could not decrypt: this backup was created with a different 12-word recovery phrase"
             )
 
         val inner = runCatching { JSONObject(decryptedPlaintext) }.getOrNull()
-            ?: return@withContext BackupImportResult.Error("Çözülen yedek içeriği okunamadı")
+            ?: return@withContext BackupImportResult.Error("Could not read decrypted backup contents")
 
         var restoredMedia = 0
         val attachmentsDir = File(context.filesDir, "attachments").apply { mkdirs() }

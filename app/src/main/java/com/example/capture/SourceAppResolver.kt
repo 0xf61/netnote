@@ -12,16 +12,16 @@ import android.provider.Settings
 import java.util.Locale
 
 enum class SourceAppCategory(val labelTr: String) {
-    MESSAGING("Mesaj"),
-    BANKING("Banka"),
-    BROWSER("Tarayıcı"),
-    EMAIL("E-posta"),
-    TRAVEL("Seyahat"),
-    HEALTH("Sağlık"),
-    SHOPPING("Alışveriş"),
-    SOCIAL("Sosyal"),
-    PRODUCTIVITY("Üretkenlik"),
-    OTHER("Uygulama")
+    MESSAGING("Messaging"),
+    BANKING("Banking"),
+    BROWSER("Browser"),
+    EMAIL("Email"),
+    TRAVEL("Travel"),
+    HEALTH("Health"),
+    SHOPPING("Shopping"),
+    SOCIAL("Social"),
+    PRODUCTIVITY("Productivity"),
+    OTHER("App")
 }
 
 data class SourceAppInfo(
@@ -66,9 +66,9 @@ object SourceAppResolver {
 
     private val knownApps: Map<String, KnownAppSpec> = mapOf(
         // Messaging & SMS
-        "com.google.android.apps.messaging" to KnownAppSpec("Mesajlar", SourceAppCategory.MESSAGING),
-        "com.samsung.android.messaging" to KnownAppSpec("Mesajlar", SourceAppCategory.MESSAGING),
-        "com.android.mms" to KnownAppSpec("Mesajlar", SourceAppCategory.MESSAGING),
+        "com.google.android.apps.messaging" to KnownAppSpec("Messages", SourceAppCategory.MESSAGING),
+        "com.samsung.android.messaging" to KnownAppSpec("Messages", SourceAppCategory.MESSAGING),
+        "com.android.mms" to KnownAppSpec("Messages", SourceAppCategory.MESSAGING),
         "com.whatsapp" to KnownAppSpec("WhatsApp", SourceAppCategory.MESSAGING),
         "com.whatsapp.w4b" to KnownAppSpec("WhatsApp Business", SourceAppCategory.MESSAGING),
         "org.telegram.messenger" to KnownAppSpec("Telegram", SourceAppCategory.MESSAGING),
@@ -145,14 +145,14 @@ object SourceAppResolver {
         "com.tmob.AveaOIM" to KnownAppSpec("Türk Telekom", SourceAppCategory.PRODUCTIVITY),
 
         // Productivity & Notes
-        "com.google.android.calendar" to KnownAppSpec("Takvim", SourceAppCategory.PRODUCTIVITY),
+        "com.google.android.calendar" to KnownAppSpec("Calendar", SourceAppCategory.PRODUCTIVITY),
         "com.google.android.keep" to KnownAppSpec("Google Keep", SourceAppCategory.PRODUCTIVITY),
         "com.google.android.apps.docs" to KnownAppSpec("Google Drive", SourceAppCategory.PRODUCTIVITY),
         "notion.id" to KnownAppSpec("Notion", SourceAppCategory.PRODUCTIVITY),
         "md.obsidian" to KnownAppSpec("Obsidian", SourceAppCategory.PRODUCTIVITY),
         "com.github.android" to KnownAppSpec("GitHub", SourceAppCategory.PRODUCTIVITY),
-        "com.google.android.apps.photos" to KnownAppSpec("Fotoğraflar", SourceAppCategory.OTHER),
-        "com.google.android.apps.maps" to KnownAppSpec("Haritalar", SourceAppCategory.TRAVEL)
+        "com.google.android.apps.photos" to KnownAppSpec("Photos", SourceAppCategory.OTHER),
+        "com.google.android.apps.maps" to KnownAppSpec("Maps", SourceAppCategory.TRAVEL)
     )
 
     fun detectForegroundApp(activity: Activity, intent: Intent?): SourceAppInfo? {
@@ -307,7 +307,7 @@ object SourceAppResolver {
         return when {
             lower.contains("sms") || lower.contains("kısa mesaj") || lower.contains("rcs") ||
                 (lower.contains("mesaj") && (lower.contains("gönder") || lower.contains("bugün") || lower.contains("dün"))) ->
-                SourceAppInfo("com.google.android.apps.messaging", "Mesajlar", SourceAppCategory.MESSAGING)
+                SourceAppInfo("com.google.android.apps.messaging", "Messages", SourceAppCategory.MESSAGING)
             lower.contains("kuveyt türk") || lower.contains("kuveyttürk") ->
                 SourceAppInfo("com.kuveytturk.mobil", "Kuveyt Türk", SourceAppCategory.BANKING)
             lower.contains("garanti bbva") ->

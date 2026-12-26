@@ -37,30 +37,30 @@ object LocalVlmRuntime {
         val clippedOcr = ocrText.trim().take(700)
         val clippedNote = userNote.trim().take(300)
         return buildString {
-            appendLine("Sen Türkçe bilen bir görsel analiz asistanısın.")
-            appendLine("Verilen görseli (ikonları, tabloları, logoları, kart/belge alanlarını, aks/kişi simgelerini) dikkatle incele.")
+            appendLine("You are a visual analysis assistant.")
+            appendLine("Carefully examine the provided image (icons, tables, logos, card/document fields, and symbols).")
             if (clippedNote.isNotBlank()) {
-                appendLine("Kullanıcı notu: $clippedNote")
+                appendLine("User note: $clippedNote")
             }
             if (clippedOcr.isNotBlank()) {
-                appendLine("OCR metni:")
+                appendLine("OCR text:")
                 appendLine(clippedOcr)
             }
             appendLine()
-            appendLine("SADECE geçerli bir JSON nesnesi döndür (ekstra açıklama veya markdown yazma):")
+            appendLine("Return ONLY a valid JSON object (no extra explanation or markdown):")
             appendLine("{")
-            appendLine("  \"headline\": \"Görselin ne olduğunu özetleyen kısa büyük harfli Türkçe başlık (ör. İSTANBULKART TOPLU TAŞIMA KARTI veya LASTİK BASINÇ DEĞERLERİ)\",")
-            appendLine("  \"sectionTitle\": \"KART / BELGE BİLGİLERİ veya TABLO DEĞERLERİ veya EKSTRE DETAYLARI veya DETAYLAR\",")
-            appendLine("  \"details\": [\"Görseldeki ikonları, tabloları ve önemli verileri özetleyen madde 1\", \"Madde 2\"],")
-            appendLine("  \"keyLabel\": \"Tek dokunuşla kopyalanacak en önemli alan adı (ör. Kart Numarası, IBAN, Stepne Basıncı) yoksa null\",")
-            appendLine("  \"keyValue\": \"O alanın tam değeri yoksa null\",")
+            appendLine("  \"headline\": \"Short uppercase English headline summarizing what the image is (e.g. ISTANBULKART TRANSIT CARD or TIRE PRESSURE VALUES)\",")
+            appendLine("  \"sectionTitle\": \"CARD INFORMATION or TABLE VALUES or STATEMENT DETAILS or DETAILS\",")
+            appendLine("  \"details\": [\"Bullet 1 summarizing icons, tables, and key data in the image\", \"Bullet 2\"],")
+            appendLine("  \"keyLabel\": \"Name of the most important field to copy with one tap (e.g. Card Number, IBAN, Spare Tire Pressure) or null\",")
+            appendLine("  \"keyValue\": \"Exact value of that field or null\",")
             appendLine("  \"isTask\": false,")
             appendLine("  \"dueDateIso\": null")
             appendLine("}")
-            appendLine("Kurallar:")
-            appendLine("- Referans görselleri, kartlar, kimlikler, lastik basınç tabloları için isTask KESİNLİKLE false ve dueDateIso null olmalı.")
-            appendLine("- Sadece gerçek bir son ödeme tarihi, fatura, randevu veya yapılacak aksiyon varsa isTask true ve dueDateIso 'YYYY-MM-DD' veya 'YYYY-MM-DDTHH:mm' olmalı.")
-            appendLine("- Kullanıcının kendi kısa notunu details içinde tekrarlama.")
+            appendLine("Rules:")
+            appendLine("- For reference images, cards, IDs, and tire pressure tables, isTask MUST be false and dueDateIso MUST be null.")
+            appendLine("- Only set isTask to true and dueDateIso to 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:mm' if there is a real due date, bill, appointment, or action item.")
+            appendLine("- Do not repeat the user's own short note inside details.")
         }
     }
 
@@ -76,10 +76,10 @@ object LocalVlmRuntime {
         val jsonStr = cleaned.substring(start, end + 1)
         return runCatching {
             val obj = JSONObject(jsonStr)
-            val headline = obj.optString("headline").trim().uppercase(trLocale)
+            val headline = obj.optString("headline").trim().uppercase(Locale.US)
             val sectionTitle = obj.optString("sectionTitle").trim()
-                .ifBlank { "GÖRSEL ANALİZ" }
-                .uppercase(trLocale)
+                .ifBlank { "VISUAL ANALYSIS" }
+                .uppercase(Locale.US)
 
             val details = mutableListOf<String>()
             val arr = obj.optJSONArray("details")
@@ -110,7 +110,7 @@ object LocalVlmRuntime {
                             keyLabel = kfStr.substring(0, idx).trim()
                             keyValue = kfStr.substring(idx + 1).trim()
                         } else {
-                            keyLabel = "Önemli Bilgi"
+                            keyLabel = "Key Information"
                             keyValue = kfStr
                         }
                     }

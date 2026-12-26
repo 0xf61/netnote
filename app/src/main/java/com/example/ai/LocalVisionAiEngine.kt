@@ -35,57 +35,57 @@ data class VisualAiAnalysis(
 object LocalVisionAiEngine {
 
     private val trDictionary = mapOf(
-        "text" to "Metin",
-        "screenshot" to "Ekran Görüntüsü",
-        "document" to "Belge",
-        "paper" to "Belge / Kağıt",
-        "receipt" to "Fiş / Fatura",
-        "handwriting" to "El Yazısı",
-        "computer" to "Bilgisayar",
+        "text" to "Text",
+        "screenshot" to "Screenshot",
+        "document" to "Document",
+        "paper" to "Document / Paper",
+        "receipt" to "Receipt / Invoice",
+        "handwriting" to "Handwriting",
+        "computer" to "Computer",
         "laptop" to "Laptop",
-        "keyboard" to "Klavye",
-        "monitor" to "Ekran",
-        "mobile phone" to "Telefon",
-        "electronics" to "Elektronik",
-        "technology" to "Teknoloji",
-        "software" to "Yazılım",
-        "website" to "Web Sayfası",
-        "chart" to "Grafik",
-        "diagram" to "Diyagram",
-        "book" to "Kitap",
-        "desk" to "Masa",
-        "table" to "Masa",
-        "chair" to "Sandalye",
-        "food" to "Yiyecek",
-        "coffee" to "Kahve",
-        "drink" to "İçecek",
-        "person" to "Kişi",
-        "face" to "Yüz",
-        "selfie" to "Portre",
-        "car" to "Araç",
-        "vehicle" to "Taşıt",
-        "building" to "Bina",
-        "architecture" to "Mimari",
-        "plant" to "Bitki",
-        "flower" to "Çiçek",
-        "tree" to "Ağaç",
-        "sky" to "Gökyüzü",
-        "nature" to "Doğa",
-        "watch" to "Saat",
-        "clock" to "Saat",
-        "shoe" to "Ayakkabı",
-        "clothing" to "Giyim",
-        "bag" to "Çanta",
-        "product" to "Ürün",
-        "map" to "Harita",
-        "calendar" to "Takvim",
-        "ticket" to "Bilet",
-        "barcode" to "Barkod / QR",
-        "poster" to "Afiş",
-        "art" to "Tasarım",
-        "room" to "Oda",
-        "indoor" to "İç Mekan",
-        "outdoor" to "Dış Mekan"
+        "keyboard" to "Keyboard",
+        "monitor" to "Monitor",
+        "mobile phone" to "Phone",
+        "electronics" to "Electronics",
+        "technology" to "Technology",
+        "software" to "Software",
+        "website" to "Web Page",
+        "chart" to "Chart",
+        "diagram" to "Diagram",
+        "book" to "Book",
+        "desk" to "Desk",
+        "table" to "Table",
+        "chair" to "Chair",
+        "food" to "Food",
+        "coffee" to "Coffee",
+        "drink" to "Drink",
+        "person" to "Person",
+        "face" to "Face",
+        "selfie" to "Portrait",
+        "car" to "Car",
+        "vehicle" to "Vehicle",
+        "building" to "Building",
+        "architecture" to "Architecture",
+        "plant" to "Plant",
+        "flower" to "Flower",
+        "tree" to "Tree",
+        "sky" to "Sky",
+        "nature" to "Nature",
+        "watch" to "Watch",
+        "clock" to "Clock",
+        "shoe" to "Shoe",
+        "clothing" to "Clothing",
+        "bag" to "Bag",
+        "product" to "Product",
+        "map" to "Map",
+        "calendar" to "Calendar",
+        "ticket" to "Ticket",
+        "barcode" to "Barcode / QR",
+        "poster" to "Poster",
+        "art" to "Design",
+        "room" to "Room",
+        "indoor" to "Indoor",
+        "outdoor" to "Outdoor"
     )
 
     suspend fun extractTextOnly(bitmap: Bitmap): String {
@@ -144,7 +144,7 @@ object LocalVisionAiEngine {
                 (structured.copyableValue != null || structured.detailLines.size >= 2) -> structured.aiHeadline
             !firstCleanLine.isNullOrBlank() -> firstCleanLine
             labels.isNotEmpty() -> labels.take(2).joinToString(" · ") { it.labelTr }
-            else -> "Not"
+            else -> "Note"
         }
 
         val allowActionTags = vlmExtraction?.isTask ?: (structured?.shouldAutoCreateTaskAndCalendar == true)
@@ -159,7 +159,8 @@ object LocalVisionAiEngine {
                 tag.equals("task", ignoreCase = true) ||
                     tag.equals("görev", ignoreCase = true) ||
                     tag.equals("gorev", ignoreCase = true) ||
-                    tag.equals("etkinlik", ignoreCase = true)
+                    tag.equals("etkinlik", ignoreCase = true) ||
+                    tag.equals("event", ignoreCase = true)
                 )
         }.distinct().take(5)
 

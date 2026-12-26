@@ -24,10 +24,10 @@ enum class RemoteAiProvider(
     val defaultBaseUrl: String,
     val defaultModel: String
 ) {
-    NONE("Kapalı", "", ""),
+    NONE("Off", "", ""),
     OLLAMA("Ollama", "http://192.168.1.100:11434", "llava:latest"),
     OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "google/gemini-2.0-flash-001"),
-    OPENAI_COMPATIBLE("OpenAI Uyumlu", "https://api.openai.com/v1", "gpt-4o-mini")
+    OPENAI_COMPATIBLE("OpenAI Compatible", "https://api.openai.com/v1", "gpt-4o-mini")
 }
 
 data class RemoteAiConfig(
@@ -46,9 +46,9 @@ data class NetNotSettings(
     val sealedRecoveryPhrase: String? = null,
     val vaultBackupConfirmed: Boolean = false,
     val userId: String = "",
-    val userDisplayName: String = "NetNot Kullanıcısı",
-    val userEmail: String = "ben@netnot.local",
-    val userBio: String = "Zero-Knowledge Yerel Kasa",
+    val userDisplayName: String = "NetNot User",
+    val userEmail: String = "me@netnot.local",
+    val userBio: String = "Zero-Knowledge Local Vault",
     val userAvatarFileName: String? = null,
     val deviceId: String = "",
     val rootPublicKey: String? = null,
@@ -112,9 +112,9 @@ class VaultPreferences(private val context: Context) {
             sealedRecoveryPhrase = prefs[Keys.SEALED_PHRASE],
             vaultBackupConfirmed = prefs[Keys.BACKUP_CONFIRMED] ?: false,
             userId = prefs[Keys.USER_ID] ?: "",
-            userDisplayName = prefs[Keys.USER_DISPLAY_NAME] ?: "NetNot Kullanıcısı",
-            userEmail = prefs[Keys.USER_EMAIL] ?: "ben@netnot.local",
-            userBio = prefs[Keys.USER_BIO] ?: "Zero-Knowledge Yerel Kasa",
+            userDisplayName = prefs[Keys.USER_DISPLAY_NAME] ?: "NetNot User",
+            userEmail = prefs[Keys.USER_EMAIL] ?: "me@netnot.local",
+            userBio = prefs[Keys.USER_BIO] ?: "Zero-Knowledge Local Vault",
             userAvatarFileName = prefs[Keys.USER_AVATAR_FILE],
             deviceId = prefs[Keys.DEVICE_ID] ?: "",
             rootPublicKey = prefs[Keys.ROOT_PUBLIC_KEY],
@@ -191,7 +191,7 @@ class VaultPreferences(private val context: Context) {
     ) {
         context.netNotDataStore.edit { prefs ->
             prefs[Keys.USER_ID] = userId
-            prefs[Keys.USER_EMAIL] = email.trim().ifBlank { "ben@netnot.local" }
+            prefs[Keys.USER_EMAIL] = email.trim().ifBlank { "me@netnot.local" }
             prefs[Keys.ROOT_PUBLIC_KEY] = publicKeyB64
             prefs[Keys.ENCRYPTED_ROOT_PRIV_KEY] = encryptedPrivateKeyBlob
         }
@@ -199,8 +199,8 @@ class VaultPreferences(private val context: Context) {
 
     suspend fun updateProfile(displayName: String, email: String, bio: String, avatarFileName: String?) {
         context.netNotDataStore.edit { prefs ->
-            prefs[Keys.USER_DISPLAY_NAME] = displayName.trim().ifBlank { "NetNot Kullanıcısı" }
-            prefs[Keys.USER_EMAIL] = email.trim().ifBlank { "ben@netnot.local" }
+            prefs[Keys.USER_DISPLAY_NAME] = displayName.trim().ifBlank { "NetNot User" }
+            prefs[Keys.USER_EMAIL] = email.trim().ifBlank { "me@netnot.local" }
             prefs[Keys.USER_BIO] = bio.trim()
             if (avatarFileName.isNullOrBlank()) {
                 prefs.remove(Keys.USER_AVATAR_FILE)
@@ -212,7 +212,7 @@ class VaultPreferences(private val context: Context) {
 
     suspend fun setUserEmail(email: String) {
         context.netNotDataStore.edit {
-            it[Keys.USER_EMAIL] = email.trim().ifBlank { "ben@netnot.local" }
+            it[Keys.USER_EMAIL] = email.trim().ifBlank { "me@netnot.local" }
         }
     }
 

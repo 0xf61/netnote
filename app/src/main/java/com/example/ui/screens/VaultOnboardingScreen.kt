@@ -117,7 +117,7 @@ fun VaultOnboardingScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_vault_matrix_1798017812280),
-                    contentDescription = "NetNot yerel şifreli kasa şeması",
+                    contentDescription = "NetNot local encrypted vault diagram",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -125,12 +125,12 @@ fun VaultOnboardingScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Hesapsız, Yerel-Öncelikli E2E Kasa",
+                    text = "Local-first, encrypted vault. No account needed.",
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Tüm notlarınız, ses kayıtlarınız ve görevleriniz yalnızca bu cihazda üretilen 12 kelimelik kurtarma anahtarı ile şifrelenir. Aynı anahtarı başka bir cihaza veya LAN Web arayüzüne girerek bulut olmadan eşitleyebilirsiniz.",
+                    text = "Your notes, voice memos, and tasks are encrypted with a 12-word recovery key generated on this device. Enter the same key on another device or the LAN web app to sync without the cloud.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -151,7 +151,7 @@ fun VaultOnboardingScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Text(
-                        text = "YENİ KASA",
+                        text = "NEW VAULT",
                         style = MaterialTheme.typography.titleSmall,
                         color = if (!importMode) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(vertical = 14.dp, horizontal = 12.dp)
@@ -167,7 +167,7 @@ fun VaultOnboardingScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Text(
-                        text = "ANAHTAR İÇE AKTAR",
+                        text = "IMPORT KEY",
                         style = MaterialTheme.typography.titleSmall,
                         color = if (importMode) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(vertical = 14.dp, horizontal = 12.dp)
@@ -183,7 +183,7 @@ fun VaultOnboardingScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "12 KELİMELİK KURTARMA ANAHTARI",
+                            text = "12-WORD RECOVERY KEY",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -242,7 +242,7 @@ fun VaultOnboardingScreen(
                         OutlinedButton(
                             onClick = {
                                 clipboard.setText(AnnotatedString(recoveryPhrase))
-                                onCopyFeedback("12 kelimelik kurtarma anahtarı kopyalandı")
+                                onCopyFeedback("12-word recovery key copied")
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -253,7 +253,7 @@ fun VaultOnboardingScreen(
                         ) {
                             Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("KOPYALA", style = MaterialTheme.typography.labelLarge)
+                            Text("COPY", style = MaterialTheme.typography.labelLarge)
                         }
                         OutlinedButton(
                             onClick = onRegeneratePhrase,
@@ -266,7 +266,7 @@ fun VaultOnboardingScreen(
                         ) {
                             Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("YENİLE", style = MaterialTheme.typography.labelLarge)
+                            Text("REGENERATE", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -285,18 +285,18 @@ fun VaultOnboardingScreen(
                 ) {
                     Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("ANAHTARI KAYDETTİM · KASAYI AÇ", style = MaterialTheme.typography.labelLarge)
+                    Text("I SAVED MY KEY · OPEN VAULT", style = MaterialTheme.typography.labelLarge)
                 }
             } else {
                 NothingCard {
                     Text(
-                        text = "MEVCUT KURTARMA ANAHTARINI GİR",
+                        text = "ENTER EXISTING RECOVERY KEY",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Diğer NetNot cihazınızdaki 12 kelimeyi aralarında boşluk bırakarak yazın. Aynı kasa parmak izi ile otomatik P2P eşitleme başlar.",
+                        text = "Enter the 12 words from your other NetNot device separated by spaces. Devices with the same vault fingerprint sync automatically over P2P.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -327,7 +327,7 @@ fun VaultOnboardingScreen(
                     ) {
                         Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("KASAYI EŞLEŞTİR VE AÇ", style = MaterialTheme.typography.labelLarge)
+                        Text("PAIR & OPEN VAULT", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }

@@ -108,7 +108,7 @@ class VaultCryptoManager {
     fun unlockWithRecoveryPhrase(rawPhrase: String): String {
         val normalized = RecoveryWordlist.normalizePhrase(rawPhrase)
         require(RecoveryWordlist.isValidPhrase(normalized)) {
-            "Geçersiz 12 kelimelik kurtarma anahtarı"
+            "Invalid 12-word recovery phrase"
         }
         val keyBytes = deriveMasterKeyBytes(normalized)
         val secretKey = SecretKeySpec(keyBytes, "AES")
@@ -148,7 +148,7 @@ class VaultCryptoManager {
     // --- Personal / Master Key AES-256-GCM ---
 
     fun encryptPayload(plaintext: String): String {
-        val key = activeMasterKey ?: error("Kasa kilitli: aktif anahtar yok")
+        val key = activeMasterKey ?: error("Vault is locked: no active key")
         return encryptWithKey(key, plaintext)
     }
 

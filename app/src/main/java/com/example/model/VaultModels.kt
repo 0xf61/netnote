@@ -9,48 +9,48 @@ enum class VaultItemType(
     val glyph: String,
     val isAnytypeObject: Boolean = false
 ) {
-    NOTE("Not", "📝", isAnytypeObject = false),
-    CAPTURE("Yakalama", "📸", isAnytypeObject = false),
-    TASK("Görev", "☑", isAnytypeObject = false),
-    VOICE("Ses", "🎙", isAnytypeObject = false),
-    PAGE("Sayfa", "📄", isAnytypeObject = true),
-    BOOKMARK("Bağlantı", "🔗", isAnytypeObject = true),
-    PERSON("Kişi", "👤", isAnytypeObject = true),
-    PROJECT("Proje", "◈", isAnytypeObject = true),
-    MEETING("Toplantı", "🗓", isAnytypeObject = true);
+    NOTE("Note", "📝", isAnytypeObject = false),
+    CAPTURE("Capture", "📸", isAnytypeObject = false),
+    TASK("Task", "☑", isAnytypeObject = false),
+    VOICE("Voice", "🎙", isAnytypeObject = false),
+    PAGE("Page", "📄", isAnytypeObject = true),
+    BOOKMARK("Bookmark", "🔗", isAnytypeObject = true),
+    PERSON("Person", "👤", isAnytypeObject = true),
+    PROJECT("Project", "◈", isAnytypeObject = true),
+    MEETING("Meeting", "🗓", isAnytypeObject = true);
 
     fun defaultTemplateContent(): String = when (this) {
-        PAGE -> "# Özet\n\n"
-        BOOKMARK -> "https://\n\n> Notlar & özet"
-        PERSON -> "- Rol / Kurum: \n- İletişim: \n- İlgili Projeler: \n\n"
-        PROJECT -> "# Hedef\n\n# Kilometre Taşları\n- [ ] İlk adım\n- [ ] Teslimat\n"
-        MEETING -> "# Katılımcılar\n- \n\n# Gündem\n- \n\n# Aksiyon Maddeleri\n- [ ] \n"
+        PAGE -> "# Summary\n\n"
+        BOOKMARK -> "https://\n\n> Notes & summary"
+        PERSON -> "- Role / Organization: \n- Contact: \n- Related Projects: \n\n"
+        PROJECT -> "# Goal\n\n# Milestones\n- [ ] First step\n- [ ] Delivery\n"
+        MEETING -> "# Attendees\n- \n\n# Agenda\n- \n\n# Action Items\n- [ ] \n"
         else -> ""
     }
 }
 
 enum class TaskPriority(val labelTr: String) {
-    LOW("DÜŞÜK"),
+    LOW("LOW"),
     NORMAL("NORMAL"),
-    HIGH("ACİL")
+    HIGH("HIGH")
 }
 
 enum class AppThemeMode(val labelTr: String) {
-    DARK("KARANLIK"),
-    LIGHT("AYDINLIK"),
-    SYSTEM("SİSTEM")
+    DARK("DARK"),
+    LIGHT("LIGHT"),
+    SYSTEM("SYSTEM")
 }
 
 enum class EssentialKeyAction(val labelTr: String) {
-    VOICE_CAPTURE("Hızlı Sesli Not (Bas-Konuş)"),
-    QUICK_NOTE("Hızlı Not (Anytype Blok)"),
-    QUICK_TASK("Hızlı Görev Ekle"),
-    SCREENSHOT_MARKUP("Ekran Görüntüsü / Çizim")
+    VOICE_CAPTURE("Quick Voice Note (Push-to-Talk)"),
+    QUICK_NOTE("Quick Note (Anytype Block)"),
+    QUICK_TASK("Quick Add Task"),
+    SCREENSHOT_MARKUP("Screenshot / Markup")
 }
 
 enum class SpaceRole(val labelTr: String) {
-    ADMIN("YÖNETİCİ"),
-    EDITOR("EDİTÖR")
+    ADMIN("ADMIN"),
+    EDITOR("EDITOR")
 }
 
 /**
@@ -58,9 +58,9 @@ enum class SpaceRole(val labelTr: String) {
  * Personal notes never leak details to teammates; only availability or explicit shared blocks do.
  */
 enum class CalendarVisibility(val labelTr: String) {
-    PRIVATE_ONLY("SADECE BEN"),
-    SPACE_BUSY("MEŞGUL OLARAK GÖRÜN"),
-    SPACE_SHARED("SPACE İLE PAYLAŞ")
+    PRIVATE_ONLY("ONLY ME"),
+    SPACE_BUSY("SHOW AS BUSY"),
+    SPACE_SHARED("SHARE WITH SPACE")
 }
 
 const val PERSONAL_SPACE_ID = "personal"
@@ -154,13 +154,13 @@ data class VaultItem(
         get() = aiHeadline?.trim()?.takeIf { it.isNotBlank() }
             ?: title.trim().takeIf { it.isNotBlank() }
             ?: userNoteText.lines().firstOrNull { it.isNotBlank() }?.take(54)
-            ?: "Not"
+            ?: "Note"
 
     /** Action-oriented task title for For You & Task Detail. */
     val displayTaskTitle: String
         get() = aiTaskTitle?.trim()?.takeIf { it.isNotBlank() }
             ?: title.trim().takeIf { it.isNotBlank() }
-            ?: "Görev"
+            ?: "Task"
 
     /** User's own note body with inline image markdown markers stripped cleanly. */
     val userNoteText: String
@@ -315,5 +315,5 @@ data class DiscoveredPeer(
     val port: Int,
     val vaultMatch: Boolean? = null,
     val lastSyncTimeMillis: Long? = null,
-    val statusMessage: String = "LAN üzerinde bulundu"
+    val statusMessage: String = "Found on LAN"
 )

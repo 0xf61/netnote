@@ -72,9 +72,9 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-private const val DIGEST_PROMPT_LABEL = "Bugün / Bu Hafta Özeti"
+private const val DIGEST_PROMPT_LABEL = "Today & This Week"
 private const val DIGEST_QUERY_TEXT =
-    "Bugün ve bu hafta eklenen notlarımı, bekleyen görevlerimi ve öne çıkan konularımı Blinko AI Digest tarzında kısa maddelerle özetle."
+    "Summarize my notes added today and this week, pending tasks, and top topics in concise bullet points."
 
 data class AskChatMessage(
     val id: String = UUID.randomUUID().toString(),
@@ -96,7 +96,7 @@ fun AskNetNotScreen(
     modifier: Modifier = Modifier
 ) {
     val trLocale = remember { Locale.forLanguageTag("tr") }
-    val dateFmt = remember { SimpleDateFormat("dd MMM HH:mm", trLocale) }
+    val dateFmt = remember { SimpleDateFormat("dd MMM HH:mm", Locale.ENGLISH) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
@@ -214,7 +214,7 @@ fun AskNetNotScreen(
                         text = if (remoteConfig.isConfigured) {
                             "${remoteConfig.provider.labelTr} · ${remoteConfig.modelName.trim()}"
                         } else {
-                            "Yerel RAG Özet · ${activeItems.size} not"
+                            "Local summary · ${activeItems.size} notes"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FiraCodeFontFamily),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -237,7 +237,7 @@ fun AskNetNotScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Settings,
-                        contentDescription = "AI Ayarları",
+                        contentDescription = "AI settings",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
@@ -295,7 +295,7 @@ fun AskNetNotScreen(
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    text = if (remoteConfig.isConfigured) "Notlar taranıyor & yanıtlanıyor..." else "Notlar taranıyor...",
+                                    text = if (remoteConfig.isConfigured) "Searching notes & thinking..." else "Searching notes...",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -346,16 +346,16 @@ fun AskNetNotScreen(
             }
             item {
                 QuickPromptChip(
-                    label = "Bekleyen görevlerim",
+                    label = "Pending tasks",
                     enabled = !isThinking,
-                    onClick = { sendQuery("Bekleyen görevlerim ve son tarihlerim neler?", false) }
+                    onClick = { sendQuery("What are my pending tasks and due dates?", false) }
                 )
             }
             item {
                 QuickPromptChip(
-                    label = "Fatura & ödemeler",
+                    label = "Bills & payments",
                     enabled = !isThinking,
-                    onClick = { sendQuery("Fatura, ekstre ve ödeme notlarımda ne var?", false) }
+                    onClick = { sendQuery("What's in my bills, statements, and payment notes?", false) }
                 )
             }
         }
@@ -379,7 +379,7 @@ fun AskNetNotScreen(
                 Box(modifier = Modifier.weight(1f)) {
                     if (draft.isEmpty()) {
                         Text(
-                            text = "Notlarına bir şey sor...",
+                            text = "Ask your notes...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                         )
@@ -419,7 +419,7 @@ fun AskNetNotScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.ArrowUpward,
-                            contentDescription = "Gönder",
+                            contentDescription = "Send",
                             tint = if (canSend) MaterialTheme.colorScheme.onPrimary
                             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                             modifier = Modifier.size(20.dp)
@@ -487,7 +487,7 @@ private fun AskWelcomeCard(
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = "NOTLARINA SOR",
+                    text = "ASK NOTES",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = DotDisplayFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -499,9 +499,9 @@ private fun AskWelcomeCard(
 
             Text(
                 text = if (hasRemoteAi) {
-                    "$totalNotes notun arasından en ilgili 5 kayıt cihazda seçilip yapılandırdığın Harici AI modeline bağlam olarak gönderilir."
+                    "Top 5 matches from your $totalNotes notes are sent as context to your configured external AI model."
                 } else {
-                    "$totalNotes notun tamamen cihaz içi yerel arama + özet motoruyla taranır. Daha akıllı sohbet için Ayarlar → Harici Vision AI ekleyebilirsin."
+                    "Searches your $totalNotes notes on-device. Add an external AI in Settings for richer answers."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -538,12 +538,12 @@ private fun AskWelcomeCard(
                 }
 
                 Surface(
-                    onClick = { onQuickPrompt("Son aldığım ekran görüntülerinde ne var?", false) },
+                    onClick = { onQuickPrompt("What's in my recent screenshots?", false) },
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.background
                 ) {
                     Text(
-                        text = "Son ekran görüntüleri",
+                        text = "Recent screenshots",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
@@ -598,10 +598,10 @@ private fun AskMessageBubble(
                         )
                         Text(
                             text = when {
-                                message.isDigest && message.usedRemoteAi -> "BLINKO AI DIGEST · HARİCİ AI"
-                                message.isDigest -> "BLINKO AI DIGEST · YEREL"
-                                message.usedRemoteAi -> "RAG · HARİCİ AI"
-                                else -> "RAG · YEREL ÖZET"
+                                message.isDigest && message.usedRemoteAi -> "DIGEST · EXTERNAL AI"
+                                message.isDigest -> "DIGEST · LOCAL"
+                                message.usedRemoteAi -> "RAG · EXTERNAL AI"
+                                else -> "RAG · LOCAL"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = FiraCodeFontFamily,
@@ -628,7 +628,7 @@ private fun AskMessageBubble(
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
-                    text = "KAYNAK NOTLAR",
+                    text = "SOURCES",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = FiraCodeFontFamily,
                         letterSpacing = 1.2.sp
@@ -713,16 +713,20 @@ private fun retrieveRelevantItems(
             if (content.contains(tok)) keywordScore += 1.4
         }
 
-        // Light recency / domain boost for common natural Turkish prompts
+        // Light recency / domain boost for common natural English & Turkish prompts
         val lowerQ = query.lowercase(trLocale)
         if ((lowerQ.contains("görev") || lowerQ.contains("gorev") || lowerQ.contains("task")) && item.isTaskNote) {
             keywordScore += 4.0
         }
-        if ((lowerQ.contains("ekran") || lowerQ.contains("görsel") || lowerQ.contains("gorsel")) && item.hasImageAttachment) {
+        if ((lowerQ.contains("ekran") || lowerQ.contains("görsel") || lowerQ.contains("gorsel") ||
+                lowerQ.contains("screenshot") || lowerQ.contains("image")) && item.hasImageAttachment
+        ) {
             keywordScore += 3.5
         }
-        if ((lowerQ.contains("fatura") || lowerQ.contains("ödeme") || lowerQ.contains("odeme") || lowerQ.contains("ekstre")) &&
-            (tagsText.contains("finans") || tagsText.contains("ödeme") || aiDetails.contains("borç") || ocr.contains("tl"))
+        if ((lowerQ.contains("fatura") || lowerQ.contains("ödeme") || lowerQ.contains("odeme") || lowerQ.contains("ekstre") ||
+                lowerQ.contains("bill") || lowerQ.contains("payment") || lowerQ.contains("statement") || lowerQ.contains("receipt")) &&
+            (tagsText.contains("finans") || tagsText.contains("ödeme") || tagsText.contains("finance") ||
+                tagsText.contains("payment") || aiDetails.contains("borç") || ocr.contains("tl"))
         ) {
             keywordScore += 3.5
         }
@@ -748,24 +752,24 @@ private fun selectDigestItems(items: List<VaultItem>): List<VaultItem> {
 }
 
 private fun buildRagContext(items: List<VaultItem>, dateFmt: SimpleDateFormat): String {
-    if (items.isEmpty()) return "Kayıtlı not bulunmuyor."
+    if (items.isEmpty()) return "No notes saved yet."
     return items.joinToString("\n\n") { item ->
         buildString {
-            appendLine("Başlık: ${item.displayHeadline}")
-            appendLine("Tarih: ${dateFmt.format(Date(item.updatedAt))}")
-            if (!item.sourceAppName.isNullOrBlank()) appendLine("Kaynak: ${item.sourceAppName}")
-            if (item.tags.isNotEmpty()) appendLine("Etiketler: ${item.tags.joinToString(", ") { "#$it" }}")
+            appendLine("Title: ${item.displayHeadline}")
+            appendLine("Date: ${dateFmt.format(Date(item.updatedAt))}")
+            if (!item.sourceAppName.isNullOrBlank()) appendLine("Source: ${item.sourceAppName}")
+            if (item.tags.isNotEmpty()) appendLine("Tags: ${item.tags.joinToString(", ") { "#$it" }}")
             if (item.isTaskNote) {
-                val status = if (item.isCompleted) "Tamamlandı" else "Bekliyor"
-                val due = item.dueDateMillis?.let { " · Son tarih: ${dateFmt.format(Date(it))}" }.orEmpty()
-                appendLine("Görev: $status$due")
+                val status = if (item.isCompleted) "Done" else "Pending"
+                val due = item.dueDateMillis?.let { " · Due: ${dateFmt.format(Date(it))}" }.orEmpty()
+                appendLine("Task: $status$due")
             }
             val noteBody = item.userNoteText
-            if (noteBody.isNotBlank()) appendLine("Not: ${noteBody.take(400)}")
+            if (noteBody.isNotBlank()) appendLine("Note: ${noteBody.take(400)}")
             if (item.aiDetailLines.isNotEmpty()) {
-                appendLine("Detaylar: ${item.aiDetailLines.take(5).joinToString(" | ")}")
+                appendLine("Details: ${item.aiDetailLines.take(5).joinToString(" | ")}")
             } else if (!item.aiSummary.isNullOrBlank()) {
-                appendLine("Özet: ${item.aiSummary.take(300)}")
+                appendLine("Summary: ${item.aiSummary.take(300)}")
             }
             val ocr = item.ocrText?.trim().orEmpty()
             if (ocr.isNotBlank()) appendLine("OCR: ${ocr.take(400)}")
@@ -782,7 +786,7 @@ private fun buildLocalExtractiveAnswer(
     dateFmt: SimpleDateFormat
 ): String {
     if (allItems.isEmpty()) {
-        return "Henüz kayıtlı bir not bulunmuyor. İlk notunu veya ekran görüntünü yakaladığında buradan sorularını yanıtlayabilirim."
+        return "No notes yet. Capture a note or screenshot and I can answer questions about it here."
     }
 
     if (isDigest) {
@@ -802,17 +806,17 @@ private fun buildLocalExtractiveAnswer(
             .take(5)
 
         return buildString {
-            appendLine("Bugün: ${todayItems.size} not · Bu hafta: ${weekItems.size} not · Bekleyen görev: ${pendingTasks.size}")
+            appendLine("Today: ${todayItems.size} · This week: ${weekItems.size} · Open tasks: ${pendingTasks.size}")
             if (todayItems.isNotEmpty()) {
                 appendLine()
-                appendLine("BUGÜN")
+                appendLine("TODAY")
                 todayItems.take(4).forEach { item ->
                     appendLine("• ${item.displayHeadline}")
                 }
             }
             if (pendingTasks.isNotEmpty()) {
                 appendLine()
-                appendLine("BEKLEYEN GÖREVLER")
+                appendLine("OPEN TASKS")
                 pendingTasks.take(4).forEach { task ->
                     val dueStr = task.dueDateMillis?.let { " (${dateFmt.format(Date(it))})" }.orEmpty()
                     appendLine("• ${task.displayTaskTitle}$dueStr")
@@ -820,18 +824,18 @@ private fun buildLocalExtractiveAnswer(
             }
             if (topTags.isNotEmpty()) {
                 appendLine()
-                appendLine("ÖNE ÇIKAN KONULAR")
+                appendLine("TOP TOPICS")
                 append(topTags.joinToString("  ") { "#${it.key} (${it.value})" })
             }
         }.trim()
     }
 
     if (cited.isEmpty()) {
-        return "\"$query\" ile eşleşen bir not bulunamadı."
+        return "No notes matched \"$query\"."
     }
 
     return buildString {
-        appendLine("En ilgili ${cited.size} nottan özet:")
+        appendLine("Summary from top ${cited.size} notes:")
         appendLine()
         cited.forEach { item ->
             val snippet = when {

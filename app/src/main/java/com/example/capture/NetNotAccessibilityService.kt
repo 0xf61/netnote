@@ -108,12 +108,12 @@ class NetNotAccessibilityService : AccessibilityService() {
          */
         fun captureSilentScreenshot(onResult: (Bitmap?, String?) -> Unit) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                onResult(null, "Sessiz ekran yakalama Android 11+ gerektirir")
+                onResult(null, "Silent screen capture requires Android 11+")
                 return
             }
             val service = activeInstance
             if (service == null) {
-                onResult(null, "Sessiz ekran yakalama servisi aktif değil")
+                onResult(null, "Silent screen capture service is not active")
                 return
             }
             try {
@@ -131,10 +131,10 @@ class NetNotAccessibilityService : AccessibilityService() {
                                 if (softCopy != null) {
                                     onResult(softCopy, null)
                                 } else {
-                                    onResult(null, "Ekran görüntüsü dönüştürülemedi")
+                                    onResult(null, "Could not convert screenshot")
                                 }
                             } catch (t: Throwable) {
-                                onResult(null, t.localizedMessage ?: "Ekran görüntüsü alınamadı")
+                                onResult(null, t.localizedMessage ?: "Could not capture screenshot")
                             } finally {
                                 runCatching { hwBitmap?.recycle() }
                                 runCatching { hb.close() }
@@ -144,22 +144,22 @@ class NetNotAccessibilityService : AccessibilityService() {
                         override fun onFailure(errorCode: Int) {
                             val msg = when (errorCode) {
                                 ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT ->
-                                    "Çok kısa sürede tekrar SS istendi, biraz bekleyin"
+                                    "Screenshots requested too quickly, please wait a moment"
                                 ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS ->
-                                    "Erişilebilirlik ekran yakalama izni eksik"
-                                else -> "Sessiz ekran görüntüsü alınamadı (kod: $errorCode)"
+                                    "Accessibility screen capture permission is missing"
+                                else -> "Silent screenshot failed (code: $errorCode)"
                             }
                             onResult(null, msg)
                         }
                     }
                 )
             } catch (t: Throwable) {
-                onResult(null, t.localizedMessage ?: "Sessiz ekran görüntüsü başlatılamadı")
+                onResult(null, t.localizedMessage ?: "Could not start silent screenshot")
             }
         }
 
         suspend fun captureSilentScreenshotSuspend(timeoutMs: Long = 2600L): Pair<Bitmap?, String?> {
-            if (!isRunning()) return null to "Sessiz ekran yakalama servisi aktif değil"
+            if (!isRunning()) return null to "Silent screen capture service is not active"
             return withTimeoutOrNull(timeoutMs) {
                 suspendCancellableCoroutine { cont ->
                     captureSilentScreenshot { bmp, err ->
@@ -170,7 +170,7 @@ class NetNotAccessibilityService : AccessibilityService() {
                         }
                     }
                 }
-            } ?: (null to "Sessiz ekran yakalama zaman aşımına uğradı")
+            } ?: (null to "Silent screen capture timed out")
         }
     }
 }

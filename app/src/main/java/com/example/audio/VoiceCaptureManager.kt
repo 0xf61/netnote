@@ -101,7 +101,7 @@ class VoiceCaptureManager(
                 elapsedSeconds = 0,
                 amplitudeHistory = List(28) { 0.1f },
                 liveTranscript = "",
-                speechHint = "Ses kaydediliyor...",
+                speechHint = "Recording audio...",
                 recordedFileName = null,
                 error = null
             )
@@ -127,7 +127,7 @@ class VoiceCaptureManager(
             releaseRecorder()
             _recordingState.value = _recordingState.value.copy(
                 isRecording = false,
-                error = "Mikrofon başlatılamadı: ${e.localizedMessage ?: "Bilinmeyen hata"}"
+                error = "Could not start microphone: ${e.localizedMessage ?: "Unknown error"}"
             )
         }
     }
@@ -150,7 +150,7 @@ class VoiceCaptureManager(
             isRecording = false,
             recordedFileName = finalName,
             elapsedSeconds = if (finalName != null) duration else 0,
-            speechHint = if (finalName != null) "Kayıt hazır (${duration}s)" else null
+            speechHint = if (finalName != null) "Recording ready (${duration}s)" else null
         )
         return finalName to if (finalName != null) duration else 0
     }
@@ -162,7 +162,7 @@ class VoiceCaptureManager(
         stopDictation()
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             _recordingState.value = _recordingState.value.copy(
-                speechHint = "Bu cihazda çevrimdışı konuşma tanıma servisi yüklü değil. Ses kaydı çalışır."
+                speechHint = "Offline speech recognition is not installed on this device. Audio recording works."
             )
             return
         }
@@ -170,7 +170,7 @@ class VoiceCaptureManager(
             val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
-                    _recordingState.value = _recordingState.value.copy(speechHint = "Dinleniyor (çevrimdışı öncelikli)...")
+                    _recordingState.value = _recordingState.value.copy(speechHint = "Listening (offline preferred)...")
                 }
 
                 override fun onBeginningOfSpeech() {}
@@ -182,15 +182,15 @@ class VoiceCaptureManager(
 
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {
-                    _recordingState.value = _recordingState.value.copy(speechHint = "Metne dönüştürülüyor...")
+                    _recordingState.value = _recordingState.value.copy(speechHint = "Transcribing...")
                 }
 
                 override fun onError(error: Int) {
                     val msg = when (error) {
-                        SpeechRecognizer.ERROR_NO_MATCH -> "Konuşma algılanamadı."
+                        SpeechRecognizer.ERROR_NO_MATCH -> "No speech detected."
                         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                            "Çevrimdışı dil paketi yok. Ses kaydını kullanabilirsiniz."
-                        else -> "Dikte duraklatıldı (kod $error)."
+                            "No offline language pack. You can use audio recording instead."
+                        else -> "Dictation paused (code $error)."
                     }
                     _recordingState.value = _recordingState.value.copy(speechHint = msg)
                 }
@@ -201,7 +201,7 @@ class VoiceCaptureManager(
                     if (best.isNotEmpty()) {
                         _recordingState.value = _recordingState.value.copy(
                             liveTranscript = best,
-                            speechHint = "Dikte tamamlandı"
+                            speechHint = "Dictation complete"
                         )
                         onPartialOrFinalText(best)
                     }
@@ -221,7 +221,7 @@ class VoiceCaptureManager(
 
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.forLanguageTag("tr-TR").toLanguageTag())
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
@@ -229,7 +229,7 @@ class VoiceCaptureManager(
             recognizer.startListening(intent)
         } catch (_: Exception) {
             _recordingState.value = _recordingState.value.copy(
-                speechHint = "Konuşma tanıma başlatılamadı."
+                speechHint = "Could not start speech recognition."
             )
         }
     }

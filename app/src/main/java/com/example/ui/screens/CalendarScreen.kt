@@ -99,7 +99,7 @@ fun CalendarScreen(
     onExportToSystemCalendar: (VaultItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val trLocale = Locale.forLanguageTag("tr")
+    val trLocale = Locale.ENGLISH
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val todayStart = remember { startOfDayMillis(System.currentTimeMillis()) }
@@ -241,7 +241,7 @@ fun CalendarScreen(
                         } else {
                             Icon(
                                 Icons.Filled.Sync,
-                                contentDescription = "Takvimi Bağla",
+                                contentDescription = "Connect calendar",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(15.dp)
                             )
@@ -249,8 +249,8 @@ fun CalendarScreen(
                         Text(
                             text = when {
                                 hasCalPerm -> "Google"
-                                permissionDeniedOnce -> "İzin"
-                                else -> "Google Bağla"
+                                permissionDeniedOnce -> "Permission"
+                                else -> "Connect Google"
                             },
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
@@ -270,7 +270,7 @@ fun CalendarScreen(
                         color = MaterialTheme.colorScheme.surface
                     ) {
                         Text(
-                            text = "Bugün",
+                            text = "Today",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
@@ -296,7 +296,7 @@ fun CalendarScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.OpenInNew,
-                                contentDescription = "Takvimde aç",
+                                contentDescription = "Open in calendar",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -343,7 +343,7 @@ fun CalendarScreen(
                         },
                         modifier = Modifier.testTag("calendar_prev_month")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Önceki Ay")
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous month")
                     }
 
                     Text(
@@ -360,13 +360,13 @@ fun CalendarScreen(
                         },
                         modifier = Modifier.testTag("calendar_next_month")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Sonraki Ay")
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month")
                     }
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                val weekLabels = listOf("Pt", "Sa", "Ça", "Pe", "Cu", "Ct", "Pz")
+                val weekLabels = listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
                 Row(modifier = Modifier.fillMaxWidth()) {
                     weekLabels.forEach { d ->
                         Text(
@@ -498,7 +498,7 @@ fun CalendarScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(Icons.Filled.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(15.dp))
-                            Text("Görev", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
+                            Text("Task", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
                         }
                     }
                     Surface(
@@ -515,7 +515,7 @@ fun CalendarScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Text("Not", style = MaterialTheme.typography.labelLarge)
+                            Text("Note", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -546,7 +546,7 @@ fun CalendarScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = if (ev.allDay) "Tüm gün" else "${timeFmt.format(Date(ev.startMillis))} – ${timeFmt.format(Date(ev.endMillis))}",
+                                text = if (ev.allDay) "All day" else "${timeFmt.format(Date(ev.startMillis))} – ${timeFmt.format(Date(ev.endMillis))}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = PhosphorGreen
                             )
@@ -559,7 +559,7 @@ fun CalendarScreen(
         if (selectedDayItems.isEmpty() && selectedDayDeviceEvents.isEmpty()) {
             item {
                 Text(
-                    text = "Planlanmış etkinlik yok",
+                    text = "No events scheduled",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 8.dp)
@@ -630,7 +630,7 @@ fun CalendarScreen(
                                 ) {
                                     Icon(
                                         imageVector = if (item.isCompleted) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
-                                        contentDescription = "Görevi tamamla",
+                                        contentDescription = "Complete task",
                                         tint = if (item.isCompleted) PhosphorGreen else MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -669,7 +669,7 @@ fun CalendarScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.OpenInNew,
-                                    contentDescription = "Takvime aktar",
+                                    contentDescription = "Export to calendar",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )

@@ -70,7 +70,7 @@ fun EssentialHubSection(
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
-    val trLocale = remember { Locale.forLanguageTag("tr") }
+    val trLocale = remember { Locale.ENGLISH }
     val todayStart = remember { startOfDayMillis(System.currentTimeMillis()) }
     val tomorrowStart = remember(todayStart) { todayStart + 24L * 60L * 60L * 1000L }
 
@@ -92,15 +92,15 @@ fun EssentialHubSection(
 
     val headlineCount = if (todayOrOverdueCount > 0) todayOrOverdueCount else pendingTasks.size
     val heroTitle = when {
-        todayOrOverdueCount > 0 -> "Bugün $todayOrOverdueCount görevin var."
-        pendingTasks.isNotEmpty() -> "Bugün 0 görevin var."
-        else -> "Bugün 0 görevin var."
+        todayOrOverdueCount > 0 -> "You have $todayOrOverdueCount ${if (todayOrOverdueCount == 1) "task" else "tasks"} today."
+        pendingTasks.isNotEmpty() -> "You have 0 tasks today."
+        else -> "You have 0 tasks today."
     }
     val heroSubtitle = when {
         todayOrOverdueCount > 0 && pendingTasks.size > todayOrOverdueCount ->
-            "Yaklaşan ${pendingTasks.size - todayOrOverdueCount} görev daha sırada"
+            "${pendingTasks.size - todayOrOverdueCount} more upcoming"
         todayOrOverdueCount == 0 && pendingTasks.isNotEmpty() ->
-            "Yaklaşan $headlineCount görev seni bekliyor"
+            "$headlineCount upcoming ${if (headlineCount == 1) "task" else "tasks"}"
         else -> null
     }
 
@@ -162,7 +162,7 @@ fun EssentialHubSection(
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = "Notlarına Sor · Özet Al",
+                            text = "Ask Notes · Summary",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -197,7 +197,7 @@ fun EssentialHubSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "GÖREVLER",
+                            text = "TASKS",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 letterSpacing = 1.9.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -219,7 +219,7 @@ fun EssentialHubSection(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Tüm görevleri gör",
+                                contentDescription = "View all tasks",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(21.dp)
                             )
@@ -235,7 +235,7 @@ fun EssentialHubSection(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "Bekleyen görev yok",
+                                text = "No pending tasks",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -259,7 +259,7 @@ fun EssentialHubSection(
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Text(
-                                        text = "Görev ekle",
+                                        text = "Add task",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -314,7 +314,7 @@ fun EssentialHubSection(
                                         if (isSelected) {
                                             Icon(
                                                 imageVector = Icons.Filled.Check,
-                                                contentDescription = "Seçili",
+                                                contentDescription = "Selected",
                                                 tint = MaterialTheme.colorScheme.onPrimary,
                                                 modifier = Modifier.size(14.dp)
                                             )

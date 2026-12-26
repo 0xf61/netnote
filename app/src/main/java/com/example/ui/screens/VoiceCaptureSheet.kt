@@ -122,11 +122,11 @@ fun VoiceCaptureSheet(
                     label = if (recordingState.isRecording) "REC // %02d:%02d".format(
                         recordingState.elapsedSeconds / 60,
                         recordingState.elapsedSeconds % 60
-                    ) else "SESLİ NOT",
+                    ) else "VOICE NOTE",
                     dotColor = if (recordingState.isRecording) NothingRed else PhosphorGreen
                 )
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "Kapat")
+                    Icon(Icons.Filled.Close, contentDescription = "Close")
                 }
             }
 
@@ -147,7 +147,7 @@ fun VoiceCaptureSheet(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = recordingState.error ?: recordingState.speechHint ?: "Mikrofon veya çevrimdışı dikte ile hızlıca kaydedin",
+                        text = recordingState.error ?: recordingState.speechHint ?: "Record audio or dictate offline",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (recordingState.error != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -188,7 +188,7 @@ fun VoiceCaptureSheet(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (recordingState.isRecording) "DURDUR" else "SES KAYDET",
+                        text = if (recordingState.isRecording) "STOP" else "RECORD",
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -213,7 +213,7 @@ fun VoiceCaptureSheet(
                 ) {
                     Icon(Icons.Filled.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("DİKTE ET", style = MaterialTheme.typography.labelLarge)
+                    Text("DICTATE", style = MaterialTheme.typography.labelLarge)
                 }
             }
 
@@ -228,7 +228,7 @@ fun VoiceCaptureSheet(
                 shape = RoundedCornerShape(14.dp),
                 placeholder = {
                     Text(
-                        "Dikte metni veya sesli not açıklaması...",
+                        "Transcript or voice note...",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -255,8 +255,8 @@ fun VoiceCaptureSheet(
                     ) {
                         Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         Column {
-                            Text("Yerel AI ile Markdown & Görev Çıkar", style = MaterialTheme.typography.bodyMedium)
-                            Text("Çevrimdışı başlık, madde ve #etiket üretir", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Format with local AI", style = MaterialTheme.typography.bodyMedium)
+                            Text("Extract title, bullets, tasks, and #tags offline", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     Switch(checked = formatWithAi, onCheckedChange = { formatWithAi = it })
@@ -285,7 +285,7 @@ fun VoiceCaptureSheet(
             ) {
                 Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("ŞİFRELE VE KASAYA KAYDET", style = MaterialTheme.typography.labelLarge)
+                Text("ENCRYPT & SAVE", style = MaterialTheme.typography.labelLarge)
             }
 
             Spacer(modifier = Modifier.height(6.dp))

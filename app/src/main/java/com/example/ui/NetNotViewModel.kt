@@ -54,16 +54,16 @@ import org.json.JSONObject
 import java.util.Calendar
 
 enum class MainDestination(val label: String) {
-    NOTES("NOTLAR"),
-    ASK("NOTLARINA SOR"),
-    CALENDAR("TAKVİM"),
-    SYNC("P2P & AĞ"),
-    VAULT("KASA")
+    NOTES("NOTES"),
+    ASK("ASK"),
+    CALENDAR("CALENDAR"),
+    SYNC("SYNC"),
+    VAULT("VAULT")
 }
 
 enum class FeedFilter(val label: String) {
-    ALL("Tümü"),
-    NOTES("Not"),
+    ALL("All"),
+    NOTES("Notes"),
     TASKS("#task")
 }
 
@@ -395,10 +395,10 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { repository.createSpace(name) }
                 .onSuccess { created ->
                     _activeSpaceId.value = created.spaceId
-                    showMessage("Şifreli Space oluşturuldu: ${created.name} (v1)")
+                    showMessage("Encrypted space created: ${created.name} (v1)")
                 }
                 .onFailure { err ->
-                    showMessage("Space oluşturulamadı: ${err.localizedMessage}")
+                    showMessage("Couldn't create space: ${err.localizedMessage}")
                 }
         }
     }
@@ -406,16 +406,16 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
     fun inviteMemberToActiveSpace(email: String, publicKeyB64: String, role: SpaceRole) {
         val spaceId = _activeSpaceId.value
         if (spaceId == PERSONAL_SPACE_ID) {
-            showMessage("Önce bir Ekip Space'i seçin veya oluşturun")
+            showMessage("Select or create a team space first")
             return
         }
         viewModelScope.launch {
             runCatching { repository.inviteMemberToSpace(spaceId, email, publicKeyB64, role) }
                 .onSuccess { member ->
-                    showMessage("${member.email} davet edildi · Space_Key RSA-OAEP ile sarıldı")
+                    showMessage("Invited ${member.email} · Space key wrapped with RSA-OAEP")
                 }
                 .onFailure { err ->
-                    showMessage("Davet hatası (geçerli açık anahtar kontrol edin): ${err.localizedMessage}")
+                    showMessage("Invite failed (check public key): ${err.localizedMessage}")
                 }
         }
     }
@@ -424,10 +424,10 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             runCatching { repository.revokeMemberAndRotateSpaceKey(spaceId, targetUserId) }
                 .onSuccess { (newVer, reEncCount) ->
-                    showMessage("$email çıkarıldı · Anahtar v$newVer olarak döndürüldü ($reEncCount kayıt yeniden şifrelendi)")
+                    showMessage("Removed $email · Key rotated to v$newVer ($reEncCount items re-encrypted)")
                 }
                 .onFailure { err ->
-                    showMessage("Anahtar döndürme hatası: ${err.localizedMessage}")
+                    showMessage("Key rotation failed: ${err.localizedMessage}")
                 }
         }
     }
@@ -439,10 +439,10 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                 .onSuccess { token ->
                     _lastPairingPin.value = pin
                     _lastPairingToken.value = token
-                    showMessage("Tek kullanımlık cihaz eşleştirme kodu üretildi (PIN: $pin)")
+                    showMessage("One-time pairing code created (PIN: $pin)")
                 }
                 .onFailure { err ->
-                    showMessage("Kod üretilemedi: ${err.localizedMessage}")
+                    showMessage("Couldn't generate code: ${err.localizedMessage}")
                 }
         }
     }
@@ -450,7 +450,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
     fun importDeviceLinkingBundle(token: String, pin: String) {
         val decryptedJson = crypto.unsealPairingBundle(token.trim(), pin.trim())
         if (decryptedJson == null) {
-            showMessage("Eşleştirme kodu veya 6 haneli PIN geçersiz")
+            showMessage("Invalid pairing code or 6-digit PIN")
             return
         }
         runCatching {
@@ -472,18 +472,18 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                 _needsOnboarding.value = false
                 repository.ensureRootIdentityAndUnlockSpaces()
                 repository.refreshWidgetCache()
-                showMessage("Cihaz Root Identity zincirine bağlandı")
+                showMessage("Device linked to root identity")
                 syncManager.syncAllPeersNow()
             }
         }.onFailure {
-            showMessage("Eşleştirme paketi çözülemedi")
+            showMessage("Couldn't decrypt pairing bundle")
         }
     }
 
     fun revokeDevice(deviceId: String) {
         viewModelScope.launch {
             repository.revokeDevice(deviceId)
-            showMessage("Cihaz yetkisi iptal edildi")
+            showMessage("Device revoked")
         }
     }
 
@@ -503,14 +503,14 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             _recoveryPhrase.value = fresh
             _vaultFingerprint.value = fp
             repository.ensureRootIdentityAndUnlockSpaces()
-            showMessage("Yeni 12 kelimelik E2E kurtarma anahtarı üretildi")
+            showMessage("New 12-word recovery phrase generated")
         }
     }
 
     fun importRecoveryPhrase(rawInput: String, reEncryptLocalData: Boolean = false) {
         val normalized = RecoveryWordlist.normalizePhrase(rawInput)
         if (!RecoveryWordlist.isValidPhrase(normalized)) {
-            showMessage("Geçersiz kurtarma anahtarı: listedeki 12 kelimeyi kontrol edin")
+            showMessage("Invalid recovery phrase: check all 12 words")
             return
         }
         viewModelScope.launch(Dispatchers.Default) {
@@ -518,7 +518,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             _recoveryPhrase.value = normalized
             _vaultFingerprint.value = crypto.getVaultFingerprint()
             _needsOnboarding.value = false
-            showMessage("E2E kasa anahtarı etkinleştirildi (FP: ${_vaultFingerprint.value.take(8)})")
+            showMessage("Vault key enabled (FP: ${_vaultFingerprint.value.take(8)})")
             syncManager.syncAllPeersNow()
         }
     }
@@ -606,7 +606,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             if (settingsFlow.value.p2pSyncEnabled) {
                 syncManager.syncAllPeersNow()
             }
-            showMessage("Panodan şifreli olarak yakalandı ✓")
+            showMessage("Saved from clipboard ✓")
         }
     }
 
@@ -660,7 +660,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                 title = title.trim(),
                 content = "## ${title.trim()}\n\n"
             )
-            showMessage("Yeni bağlantılı not açıldı: [[${title.trim()}]]")
+            showMessage("Created linked note: [[${title.trim()}]]")
         }
     }
 
@@ -687,7 +687,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             if (settingsFlow.value.p2pSyncEnabled) {
                 syncManager.syncAllPeersNow()
             }
-            showMessage("Görev zamanı güncellendi")
+            showMessage("Task schedule updated")
         }
     }
 
@@ -706,7 +706,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             if (saved.dueDateMillis != null) {
                 com.example.calendar.LocalCalendarSyncManager.writeItemToLocalCalendarWithTarget(getApplication(), saved)
             }
-            showMessage("Görev olarak eklendi")
+            showMessage("Added as task")
         }
     }
 
@@ -733,7 +733,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             if (settingsFlow.value.p2pSyncEnabled) {
                 syncManager.syncAllPeersNow()
             }
-            showMessage("Nota çevrildi")
+            showMessage("Converted to note")
         }
     }
 
@@ -746,7 +746,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             }
             val normalized = item.copy(
                 type = VaultItemType.NOTE,
-                title = item.title.trim().ifBlank { "Başlıksız Not" },
+                title = item.title.trim().ifBlank { "Untitled Note" },
                 tags = autoTags
             )
             val saved = repository.saveItem(normalized)
@@ -788,10 +788,10 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         val context = getApplication<Application>()
         val remoteConfig = settingsFlow.value.remoteAiConfig
         if (!remoteConfig.isConfigured) {
-            showMessage("Daha derin görsel analiz için Ayarlar → Harici Vision AI (Ollama / OpenRouter) bağlayın")
+            showMessage("Connect an external Vision AI in Settings for deeper image analysis")
             return
         }
-        showMessage("Harici Vision AI görseli analiz ediyor...")
+        showMessage("Analyzing image with external AI...")
         viewModelScope.launch(Dispatchers.Default) {
             val latest = activeItemsFlow.value.firstOrNull { it.id == item.id } ?: item
             val outcome = StructuredAiPipeline.processSavedItemInBackground(
@@ -809,9 +809,9 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                 _editingItem.value = updated
             }
             if (outcome?.usedLocalVlm == true) {
-                showMessage(outcome.userNotice ?: "Harici Vision AI analizi tamamlandı")
+                showMessage(outcome.userNotice ?: "External AI analysis complete")
             } else {
-                showMessage("Harici Vision AI çalıştırılamadı; çevrimdışı OCR analizi korundu")
+                showMessage("External AI unavailable; kept offline OCR analysis")
             }
         }
     }
@@ -834,7 +834,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             if (_editingItem.value?.id == saved.id) {
                 _editingItem.value = saved
             }
-            showMessage("Koleksiyonlar güncellendi")
+            showMessage("Collections updated")
         }
     }
 
@@ -852,9 +852,9 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                 _editingItem.value = null
             }
             val msg = if (items.size == 1) {
-                "Silindi: ${items.first().title.ifBlank { "Not" }}"
+                "Deleted: ${items.first().title.ifBlank { "Note" }}"
             } else {
-                "Silindi: ${items.size} not"
+                "Deleted: ${items.size} notes"
             }
             showMessage(msg)
         }
@@ -866,7 +866,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         _lastDeletedItems.value = emptyList()
         viewModelScope.launch {
             deleted.forEach { repository.saveItem(it.copy(isDeleted = false)) }
-            showMessage(if (deleted.size == 1) "Not geri yüklendi" else "${deleted.size} not geri yüklendi")
+            showMessage(if (deleted.size == 1) "Note restored" else "${deleted.size} notes restored")
         }
     }
 
@@ -901,7 +901,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             if (saved.dueDateMillis != null) {
                 com.example.calendar.LocalCalendarSyncManager.writeItemToLocalCalendarWithTarget(getApplication(), saved)
             }
-            showMessage("#task takvime ve listeye eklendi: ${action.title}")
+            showMessage("Added #task: ${action.title}")
         }
     }
 
@@ -931,7 +931,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             val (title, body) = if (formatWithLocalAi && rawTranscript.isNotBlank()) {
                 LocalAiEngine.formatRawTranscriptToMarkdown(rawTranscript)
             } else {
-                val t = rawTranscript.trim().take(42).ifBlank { "Sesli Not (${durationSec}s)" }
+                val t = rawTranscript.trim().take(42).ifBlank { "Voice Note (${durationSec}s)" }
                 t to rawTranscript.trim()
             }
             val analysis = LocalAiEngine.analyze(title, body)
@@ -953,7 +953,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             _detailMode.value = ItemDetailMode.NOTE_DETAIL
             _editingItem.value = saved
             triggerBackgroundAiExtraction(saved, rawTranscript)
-            showMessage("Sesli not E2E şifrelenerek kaydedildi")
+            showMessage("Voice note saved")
         }
     }
 
@@ -961,9 +961,9 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         val startMs = item.dueDateMillis ?: System.currentTimeMillis()
         val endMs = item.endTimeMillis ?: (startMs + 60 * 60 * 1000L)
         val exportedTitle = if (item.calendarVisibility == CalendarVisibility.SPACE_BUSY) {
-            "Meşgul (NetNot)"
+            "Busy (NetNot)"
         } else {
-            item.title.ifBlank { "NetNot Kaydı" }
+            item.title.ifBlank { "NetNot Entry" }
         }
         return Intent(Intent.ACTION_INSERT).apply {
             data = CalendarContract.Events.CONTENT_URI
@@ -972,7 +972,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             putExtra(CalendarContract.Events.TITLE, exportedTitle)
             putExtra(
                 CalendarContract.Events.DESCRIPTION,
-                if (item.calendarVisibility == CalendarVisibility.SPACE_BUSY) "Özel zaman bloğu"
+                if (item.calendarVisibility == CalendarVisibility.SPACE_BUSY) "Private time block"
                 else (item.aiSummary ?: item.content.take(400))
             )
         }
@@ -1006,8 +1006,8 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
             val s = preferences.getCurrentSettings()
             syncManager.start(s.syncPort, s.p2pSyncEnabled, enabled, s.deviceAlias)
             showMessage(
-                if (enabled) "LAN E2E HTTPS Web UI açıldı: https://${syncManager.resolveLocalIpv4()}:${s.syncPort}"
-                else "LAN E2E Web UI kapatıldı"
+                if (enabled) "LAN Web UI enabled: https://${syncManager.resolveLocalIpv4()}:${s.syncPort}"
+                else "LAN Web UI disabled"
             )
         }
     }
@@ -1016,26 +1016,26 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         val current = syncManager.state.value
         if (current.isDiscovering) {
             syncManager.stopManualDiscovery()
-            showMessage("Cihaz araması durduruldu")
+            showMessage("Device discovery stopped")
         } else {
             val s = settingsFlow.value
             syncManager.startManualDiscovery(s.syncPort, s.deviceAlias)
-            showMessage("Yerel ağda NetNot cihazları aranıyor...")
+            showMessage("Searching for NetNot devices on local network...")
         }
     }
 
     fun removeSavedPeer(host: String, port: Int) {
         syncManager.removeSavedPeer(host, port)
-        showMessage("Cihaz listeden kaldırıldı")
+        showMessage("Device removed")
     }
 
     fun approveWebPairingQr(rawQrValue: String) {
         val phrase = _recoveryPhrase.value
         val result = syncManager.approveWebPairingFromQr(rawQrValue, phrase)
         result.onSuccess {
-            showMessage("Bilgisayar bağlandı ve kasa açıldı")
+            showMessage("Computer paired and vault unlocked")
         }.onFailure { err ->
-            showMessage(err.message ?: "QR eşleştirme başarısız")
+            showMessage(err.message ?: "QR pairing failed")
         }
     }
 
@@ -1047,14 +1047,14 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                 withContext(Dispatchers.IO) {
                     app.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
                         writer.write(exported.envelopeJson)
-                    } ?: error("Dosya yazma akışı açılamadı")
+                    } ?: error("Couldn't open file for writing")
                 }
                 exported
             }.onSuccess { res ->
-                val mediaPart = if (res.mediaCount > 0) " ve ${res.mediaCount} ek" else ""
-                showMessage("E2E şifreli yedek kaydedildi: ${res.itemsCount} not$mediaPart (AES-256-GCM)")
+                val mediaPart = if (res.mediaCount > 0) " and ${res.mediaCount} attachments" else ""
+                showMessage("Encrypted backup saved: ${res.itemsCount} notes$mediaPart (AES-256-GCM)")
             }.onFailure { err ->
-                showMessage("Yedekleme hatası: ${err.localizedMessage ?: "Bilinmeyen hata"}")
+                showMessage("Backup failed: ${err.localizedMessage ?: "Unknown error"}")
             }
         }
     }
@@ -1065,21 +1065,21 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                 val app = getApplication<Application>()
                 val rawText = withContext(Dispatchers.IO) {
                     app.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                        ?: error("Yedek dosyası okunamadı")
+                        ?: error("Couldn't read backup file")
                 }
                 VaultBackupManager.importEncryptedBackup(app, repository, rawText)
             }.onSuccess { result ->
                 when (result) {
                     is BackupImportResult.Success -> {
-                        val mediaPart = if (result.mediaCount > 0) " ve ${result.mediaCount} ek" else ""
-                        showMessage("E2E yedek geri yüklendi: ${result.itemsCount} not$mediaPart")
+                        val mediaPart = if (result.mediaCount > 0) " and ${result.mediaCount} attachments" else ""
+                        showMessage("Backup restored: ${result.itemsCount} notes$mediaPart")
                     }
                     is BackupImportResult.Error -> {
                         showMessage(result.message)
                     }
                 }
             }.onFailure { err ->
-                showMessage("İçe aktarma hatası: ${err.localizedMessage ?: "Dosya okunamadı"}")
+                showMessage("Import failed: ${err.localizedMessage ?: "Couldn't read file"}")
             }
         }
     }
@@ -1102,7 +1102,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             preferences.setUserEmail(email)
             repository.ensureRootIdentityAndUnlockSpaces()
-            showMessage("Kullanıcı kimlik e-postası güncellendi")
+            showMessage("Account email updated")
         }
     }
 
@@ -1140,9 +1140,9 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             preferences.saveRemoteAiConfig(config)
             if (config.isConfigured) {
-                showMessage("Harici Vision AI kaydedildi: ${config.provider.labelTr} (${config.modelName.trim()})")
+                showMessage("External Vision AI saved: ${config.provider.labelTr} (${config.modelName.trim()})")
             } else {
-                showMessage("Harici Vision AI kapatıldı")
+                showMessage("External Vision AI disabled")
             }
         }
     }
@@ -1159,7 +1159,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
     fun updateProfile(displayName: String, email: String, bio: String, avatarFileName: String?) {
         viewModelScope.launch {
             preferences.updateProfile(displayName, email, bio, avatarFileName)
-            showMessage("Profil güncellendi")
+            showMessage("Profile updated")
         }
     }
 
@@ -1173,7 +1173,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
     fun writeToLocalCalendarOrFallback(item: VaultItem): Boolean {
         val targetName = com.example.calendar.LocalCalendarSyncManager.writeItemToLocalCalendarWithTarget(getApplication(), item)
         if (targetName != null) {
-            showMessage("Takvime eklendi: $targetName ✓")
+            showMessage("Added to calendar: $targetName ✓")
             return true
         }
         return false
@@ -1252,7 +1252,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                 val saved = repository.saveItem(updated)
                 _editingItem.value = saved
                 triggerBackgroundAiExtraction(saved, cleanOcr)
-                showMessage("Görsel eklendi")
+                showMessage("Image added")
             }
         } else {
             val structured = StructuredAiPipeline.extract(
@@ -1266,7 +1266,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                     (structured.shouldAutoCreateTaskAndCalendar || cleanOcr.isNotBlank()) -> structured.aiHeadline
                 cleanCaption.isNotBlank() -> cleanCaption
                 structured.aiHeadline.isNotBlank() -> structured.aiHeadline
-                else -> "Not"
+                else -> "Note"
             }
             val mergedTags = buildList {
                 if (structured.shouldAutoCreateTaskAndCalendar) add("task")
@@ -1314,7 +1314,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                 _detailMode.value = ItemDetailMode.NOTE_DETAIL
                 _editingItem.value = saved
                 triggerBackgroundAiExtraction(saved, cleanOcr)
-                showMessage("Kaydedildi")
+                showMessage("Saved")
             }
         }
     }
@@ -1323,7 +1323,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
 
     fun startCalibratingEssentialKey() {
         _isCalibratingKey.value = true
-        showMessage("Cihazınızdaki özel tuşa (Essential Key) bir kez basın...")
+        showMessage("Press your side button (Essential Key) once...")
     }
 
     fun cancelCalibratingEssentialKey() {
@@ -1335,7 +1335,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         _isCalibratingKey.value = false
         viewModelScope.launch {
             preferences.setEssentialKeyCode(keyCode)
-            showMessage("Özel tuş kaydedildi: ${KeyEvent.keyCodeToString(keyCode)}")
+            showMessage("Button mapped: ${KeyEvent.keyCodeToString(keyCode)}")
         }
         return true
     }
@@ -1368,7 +1368,7 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
                 voiceManager.resetRecordingState()
                 _showVoiceSheet.value = true
                 voiceManager.startRecording()
-                showMessage("Bas-Konuş kayıt başladı — bitirmek için tuşu bırakın")
+                showMessage("Recording — release button to stop")
             } else {
                 openVoiceCaptureSheet()
             }

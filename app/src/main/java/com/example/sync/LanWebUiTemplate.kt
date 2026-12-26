@@ -15,7 +15,7 @@ object LanWebUiTemplate {
         val safeAlias = deviceAlias.replace("<", "").replace(">", "").replace("\"", "")
         val safeFp = vaultFingerprint.replace("<", "").replace(">", "").replace("\"", "")
         return """<!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -674,18 +674,18 @@ object LanWebUiTemplate {
     </div>
     <div class="qr-pair-box">
       <div class="qr-frame" id="qrBox">
-        <span class="qr-placeholder">QR hazırlanıyor...</span>
+        <span class="qr-placeholder">Preparing QR...</span>
       </div>
-      <p class="unlock-sub" style="text-align:center;">Telefonunuzdaki NetNot → Eşitleme → &quot;Web QR Tara&quot; ile okutun</p>
+      <p class="unlock-sub" style="text-align:center;">Scan with NetNot on your phone → Sync → &quot;Scan Web QR&quot;</p>
       <div class="status-line" id="pairStatus" style="text-align:center;"></div>
-      <button class="btn-secondary" id="regenQrBtn" type="button" onclick="startWebPairSession()">Yeni QR Üret</button>
+      <button class="btn-secondary" id="regenQrBtn" type="button" onclick="startWebPairSession()">Generate New QR</button>
     </div>
     <div class="manual-divider">
-      <button class="manual-toggle" type="button" id="manualToggleBtn" onclick="toggleManualUnlock()">12 kelime ile manuel aç ▾</button>
+      <button class="manual-toggle" type="button" id="manualToggleBtn" onclick="toggleManualUnlock()">Unlock manually with 12 words ▾</button>
     </div>
     <div class="manual-section hidden" id="manualSection">
-      <textarea id="phraseInput" class="phrase-input" rows="3" placeholder="12 kelime (manuel giriş)..." onkeydown="if(event.key==='Enter'){event.preventDefault();unlockVault();}"></textarea>
-      <button class="btn-primary" id="unlockBtn" onclick="unlockVault()">Kilidi Aç</button>
+      <textarea id="phraseInput" class="phrase-input" rows="3" placeholder="12 words (manual entry)..." onkeydown="if(event.key==='Enter'){event.preventDefault();unlockVault();}"></textarea>
+      <button class="btn-primary" id="unlockBtn" onclick="unlockVault()">Unlock</button>
       <div class="status-line" id="unlockStatus"></div>
     </div>
   </div>
@@ -695,7 +695,7 @@ object LanWebUiTemplate {
   <aside class="sidebar">
     <div class="side-top">
       <div class="brand"><span class="dot ok" id="statusDot"></span>NetNot</div>
-      <button class="icon-btn" title="Yenile" onclick="refreshBlobs()">
+      <button class="icon-btn" title="Refresh" onclick="refreshBlobs()">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
       </button>
     </div>
@@ -704,32 +704,32 @@ object LanWebUiTemplate {
       <button class="nav-item active" id="nav-all" onclick="setFilter('ALL', null)">
         <span class="nav-left">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-          <span>Notlar</span>
+          <span>Notes</span>
         </span>
         <span class="nav-count" id="countAll">0</span>
       </button>
       <button class="nav-item" id="nav-pinned" onclick="setFilter('PINNED', null)">
         <span class="nav-left">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
-          <span>Sabitli</span>
+          <span>Pinned</span>
         </span>
         <span class="nav-count" id="countPinned">0</span>
       </button>
       <button class="nav-item" id="nav-tasks" onclick="setFilter('TASK', null)">
         <span class="nav-left">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-          <span>Görevler</span>
+          <span>Tasks</span>
         </span>
         <span class="nav-count" id="countTasks">0</span>
       </button>
     </div>
 
-    <div class="side-section">Etiketler</div>
+    <div class="side-section">Tags</div>
     <div class="tags-scroll" id="sidebarTags"></div>
 
     <div class="side-foot">
       <span>$safeAlias</span>
-      <button class="icon-btn" title="Kilitle" onclick="location.reload()">
+      <button class="icon-btn" title="Lock" onclick="location.reload()">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
       </button>
     </div>
@@ -737,8 +737,8 @@ object LanWebUiTemplate {
 
   <section class="list-pane">
     <div class="list-head">
-      <input type="text" class="search-box" id="searchInput" placeholder="Ara..." oninput="renderNotes()">
-      <button class="btn-new" title="Yeni Not" onclick="createNewNote()">+</button>
+      <input type="text" class="search-box" id="searchInput" placeholder="Search..." oninput="renderNotes()">
+      <button class="btn-new" title="New Note" onclick="createNewNote()">+</button>
     </div>
     <div class="notes-scroll" id="notesList"></div>
   </section>
@@ -746,44 +746,44 @@ object LanWebUiTemplate {
   <main class="editor-pane">
     <div class="editor-top">
       <div class="editor-tools">
-        <button class="icon-btn mobile-only" title="Geri" onclick="closeMobileEditor()">
+        <button class="icon-btn mobile-only" title="Back" onclick="closeMobileEditor()">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
         </button>
-        <button class="type-pill" id="typeToggleBtn" onclick="toggleEditorType()">Not</button>
-        <button class="icon-btn" id="pinBtn" title="Sabitle" onclick="toggleEditorPin()">
+        <button class="type-pill" id="typeToggleBtn" onclick="toggleEditorType()">Note</button>
+        <button class="icon-btn" id="pinBtn" title="Pin" onclick="toggleEditorPin()">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
         </button>
-        <button class="icon-btn danger hidden" id="deleteBtn" title="Sil" onclick="deleteEditingItem()">
+        <button class="icon-btn danger hidden" id="deleteBtn" title="Delete" onclick="deleteEditingItem()">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
         </button>
       </div>
       <div class="save-pill">
         <span class="dot ok" id="saveDot"></span>
-        <span id="autoSaveBadge">Hazır</span>
+        <span id="autoSaveBadge">Ready</span>
       </div>
     </div>
 
     <div class="editor-scroll">
       <div class="editor-inner">
         <div class="paste-composer hidden" id="pasteComposer">
-          <img class="paste-thumb" id="pasteThumb" alt="Önizleme">
+          <img class="paste-thumb" id="pasteThumb" alt="Preview">
           <div class="paste-controls">
-            <input type="text" class="paste-caption" id="pasteCaptionInput" placeholder="Ekran görüntüsü notu (opsiyonel)..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendPastedScreenshot();}">
+            <input type="text" class="paste-caption" id="pasteCaptionInput" placeholder="Screenshot note (optional)..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendPastedScreenshot();}">
             <div class="paste-actions">
-              <span class="paste-hint" id="pasteMeta">Yapıştırıldı · JPEG olarak sıkıştırılır</span>
+              <span class="paste-hint" id="pasteMeta">Pasted · Compressed as JPEG</span>
               <div class="paste-btn-row">
-                <button class="btn-ghost" type="button" onclick="cancelPastedScreenshot()">İptal</button>
-                <button class="btn-send-shot" type="button" id="pasteSendBtn" onclick="sendPastedScreenshot()">Gönder</button>
+                <button class="btn-ghost" type="button" onclick="cancelPastedScreenshot()">Cancel</button>
+                <button class="btn-send-shot" type="button" id="pasteSendBtn" onclick="sendPastedScreenshot()">Send</button>
               </div>
             </div>
           </div>
         </div>
-        <input type="text" class="title-input" id="newTitle" placeholder="Başlık" oninput="scheduleAutoSave()">
+        <input type="text" class="title-input" id="newTitle" placeholder="Title" oninput="scheduleAutoSave()">
         <div class="tags-row" id="editorTagsRow">
-          <input type="text" class="tag-add-input" id="tagAddInput" placeholder="+ Etiket" onkeydown="onTagInputKey(event)">
+          <input type="text" class="tag-add-input" id="tagAddInput" placeholder="+ Tag" onkeydown="onTagInputKey(event)">
         </div>
         <div class="attachments-strip hidden" id="editorAttachments"></div>
-        <textarea class="body-input" id="newContent" placeholder="Yazmaya başla... (Ekran görüntüsü için Cmd+V / Ctrl+V veya sürükleyip bırak)" oninput="scheduleAutoSave()"></textarea>
+        <textarea class="body-input" id="newContent" placeholder="Start writing... (Cmd+V / Ctrl+V or drag &amp; drop for screenshots)" oninput="scheduleAutoSave()"></textarea>
       </div>
     </div>
   </main>
@@ -791,8 +791,8 @@ object LanWebUiTemplate {
 
 <div class="drop-overlay hidden" id="dropOverlay">
   <div class="drop-overlay-card">
-    <div class="drop-overlay-title">Ekran görüntüsünü bırak</div>
-    <div class="drop-overlay-sub">Önizleme açılır, not ekleyip telefona gönderebilirsin</div>
+    <div class="drop-overlay-title">Drop screenshot</div>
+    <div class="drop-overlay-sub">Preview opens so you can add a note and send it to your phone</div>
   </div>
 </div>
 
@@ -803,7 +803,7 @@ window.onerror = function(msg) {
   var target = (manualSec && !manualSec.classList.contains("hidden"))
     ? document.getElementById("unlockStatus")
     : (pairEl || document.getElementById("unlockStatus"));
-  if (target) { target.className = "status-line err"; target.textContent = "Hata: " + msg; }
+  if (target) { target.className = "status-line err"; target.textContent = "Error: " + msg; }
 };
 const EXPECTED_FP = "$safeFp".toUpperCase();
 const PBKDF2_SALT = "netnot-vault-e2e-v1";
@@ -1322,7 +1322,7 @@ function qrEncodeBytesToMatrix(text) {
   for (let v = 1; v < QR_VER_L.length; v++) {
     if (bytes.length <= QR_VER_L[v][1]) { spec = QR_VER_L[v]; break; }
   }
-  if (!spec) throw new Error("QR veri kapasitesi aşıldı: " + bytes.length + " byte");
+  if (!spec) throw new Error("QR data capacity exceeded: " + bytes.length + " bytes");
 
   const ver = spec[0], ecLen = spec[2], g1B = spec[3], g1D = spec[4], g2B = spec[5], g2D = spec[6], align = spec[7];
   const totalData = g1B * g1D + g2B * g2D;
@@ -1568,13 +1568,13 @@ function toggleManualUnlock() {
   const btn = document.getElementById("manualToggleBtn");
   if (!sec || !btn) return;
   const isHidden = sec.classList.toggle("hidden");
-  btn.textContent = isHidden ? "12 kelime ile manuel aç ▾" : "12 kelime ile manuel aç ▴";
+  btn.textContent = isHidden ? "Unlock manually with 12 words ▾" : "Unlock manually with 12 words ▴";
 }
 
 async function decryptWebPairBundle(encryptedBundle, secretHex) {
   const keyInput = utf8Bytes("netnot-wpair-v1:" + secretHex);
   const combined = b64ToBytes(encryptedBundle);
-  if (combined.length <= 28) throw new Error("Geçersiz eşleştirme paketi");
+  if (combined.length <= 28) throw new Error("Invalid pairing bundle");
   const iv = combined.subarray(0, 12);
   const cipher = combined.subarray(12);
   let plainBytes = null;
@@ -1591,7 +1591,7 @@ async function decryptWebPairBundle(encryptedBundle, secretHex) {
     const keyHash = sha256(keyInput);
     plainBytes = aesGcmDecryptPureJs(keyHash, iv, cipher);
   }
-  if (!plainBytes) throw new Error("Eşleştirme paketi çözülemedi");
+  if (!plainBytes) throw new Error("Could not decrypt pairing bundle");
   return JSON.parse(bytesToUtf8(plainBytes));
 }
 
@@ -1604,8 +1604,8 @@ async function startWebPairSession() {
 
   if (regenBtn) regenBtn.disabled = true;
   pairStatus.className = "status-line";
-  pairStatus.textContent = "QR oturumu başlatılıyor...";
-  qrBox.innerHTML = '<span class="qr-placeholder">QR hazırlanıyor...</span>';
+  pairStatus.textContent = "Starting QR session...";
+  qrBox.innerHTML = '<span class="qr-placeholder">Preparing QR...</span>';
 
   try {
     const secretHex = bytesToHexLower(randBytes(32));
@@ -1614,7 +1614,7 @@ async function startWebPairSession() {
     const initJson = await res.json();
     const sessionId = String(initJson.sessionId || "").trim().toLowerCase();
     const expiresInSec = Number(initJson.expiresInSec || 120);
-    if (!sessionId) throw new Error("Oturum alınamadı");
+    if (!sessionId) throw new Error("Could not create session");
 
     currentPairSessionId = sessionId;
     currentPairSecretHex = secretHex;
@@ -1623,7 +1623,7 @@ async function startWebPairSession() {
     const qrMatrix = qrEncodeBytesToMatrix(qrContent);
     qrBox.innerHTML = qrMatrixToSvg(qrMatrix, 4);
     pairStatus.className = "status-line";
-    pairStatus.textContent = "Tarama bekleniyor (" + expiresInSec + " sn)";
+    pairStatus.textContent = "Waiting for scan (" + expiresInSec + "s)";
     if (regenBtn) regenBtn.disabled = false;
 
     const activeSessionId = sessionId;
@@ -1633,7 +1633,7 @@ async function startWebPairSession() {
       if (currentPairSessionId === activeSessionId) {
         stopWebPairPolling();
         pairStatus.className = "status-line err";
-        pairStatus.textContent = "QR süresi doldu. Yeni QR üretin.";
+        pairStatus.textContent = "QR expired. Generate a new QR.";
       }
     }, expiresInSec * 1000);
 
@@ -1649,49 +1649,49 @@ async function startWebPairSession() {
         if (data.status === "EXPIRED") {
           stopWebPairPolling();
           pairStatus.className = "status-line err";
-          pairStatus.textContent = "QR süresi doldu. Yeni QR üretin.";
+          pairStatus.textContent = "QR expired. Generate a new QR.";
           return;
         }
         if (data.status === "APPROVED" && data.encryptedBundle) {
           stopWebPairPolling();
           pairStatus.className = "status-line ok";
-          pairStatus.textContent = "Onaylandı, kasa açılıyor...";
+          pairStatus.textContent = "Approved, unlocking vault...";
           const bundle = await decryptWebPairBundle(data.encryptedBundle, activeSecretHex);
           const phrase = normPhrase(String(bundle.phrase || ""));
           if (!phrase || phrase.split(" ").filter(Boolean).length !== 12) {
-            throw new Error("Geçersiz kurtarma anahtarı");
+            throw new Error("Invalid recovery phrase");
           }
           if (bundle.token) {
             lanAuthToken = String(bundle.token);
           }
           const derivedFp = await deriveMasterKey(phrase, pct => {
-            pairStatus.textContent = "Kasa açılıyor (%" + pct + ")...";
+            pairStatus.textContent = "Unlocking vault (" + pct + "%)...";
           });
           const expectedFromBundle = String(bundle.fingerprint || "").trim().toUpperCase();
           if (expectedFromBundle && derivedFp !== expectedFromBundle) {
-            throw new Error("Kasa parmak izi uyuşmadı");
+            throw new Error("Vault fingerprint mismatch");
           }
           if (EXPECTED_FP && EXPECTED_FP !== "LOCKED" && derivedFp !== EXPECTED_FP) {
-            throw new Error("Kasa anahtarı uyuşmadı");
+            throw new Error("Vault key mismatch");
           }
           if (!lanAuthToken) {
             lanAuthToken = await deriveLanAuthToken(derivedFp || expectedFromBundle || EXPECTED_FP);
           }
           pairStatus.className = "status-line ok";
-          pairStatus.textContent = "Kasa açıldı";
+          pairStatus.textContent = "Vault unlocked";
           await openUnlockedWorkspace();
         }
       } catch (err) {
         stopWebPairPolling();
         pairStatus.className = "status-line err";
-        pairStatus.textContent = "Hata: " + (err && err.message ? err.message : "Eşleştirme başarısız");
+        pairStatus.textContent = "Error: " + (err && err.message ? err.message : "Pairing failed");
       }
     }, 1500);
   } catch (err) {
     if (regenBtn) regenBtn.disabled = false;
-    qrBox.innerHTML = '<span class="qr-placeholder">QR oluşturulamadı</span>';
+    qrBox.innerHTML = '<span class="qr-placeholder">Could not generate QR</span>';
     pairStatus.className = "status-line err";
-    pairStatus.textContent = "Bağlantı hatası (" + (err && err.message ? err.message : "tekrar deneyin") + ")";
+    pairStatus.textContent = "Connection error (" + (err && err.message ? err.message : "try again") + ")";
   }
 }
 
@@ -1730,13 +1730,13 @@ async function tryAutoUnlockFromHash() {
     if (btn) btn.disabled = true;
     if (statusEl) {
       statusEl.className = "status-line";
-      statusEl.textContent = "QR anahtarı doğrulanıyor...";
+      statusEl.textContent = "Verifying QR key...";
     }
 
     let derivedFp = "";
     if (keyParam.startsWith("v1.")) {
       const keyBytes = b64UrlToBytes(keyParam.slice(3));
-      if (keyBytes.length !== 32) throw new Error("Geçersiz anahtar uzunluğu");
+      if (keyBytes.length !== 32) throw new Error("Invalid key length");
       derivedFp = await importDirectRawKey(keyBytes);
     } else {
       const phrase = normPhrase(decodeURIComponent(keyParam));
@@ -1747,7 +1747,7 @@ async function tryAutoUnlockFromHash() {
       if (btn) btn.disabled = false;
       if (statusEl) {
         statusEl.className = "status-line err";
-        statusEl.textContent = "QR anahtarı bu kasayla uyuşmadı.";
+        statusEl.textContent = "QR key does not match this vault.";
       }
       return false;
     }
@@ -1758,7 +1758,7 @@ async function tryAutoUnlockFromHash() {
 
     if (statusEl) {
       statusEl.className = "status-line ok";
-      statusEl.textContent = "Kasa açıldı";
+      statusEl.textContent = "Vault unlocked";
     }
     await openUnlockedWorkspace();
     return true;
@@ -1766,7 +1766,7 @@ async function tryAutoUnlockFromHash() {
     if (btn) btn.disabled = false;
     if (statusEl) {
       statusEl.className = "status-line err";
-      statusEl.textContent = "QR anahtarı okunamadı — 12 kelimeyle açabilirsiniz.";
+      statusEl.textContent = "Could not read QR key — you can unlock with your 12 words.";
     }
     return false;
   }
@@ -1782,20 +1782,20 @@ async function unlockVault() {
     const words = phrase.split(" ").filter(Boolean);
     if (words.length !== 12) {
       statusEl.className = "status-line err";
-      statusEl.textContent = "12 kelime gerekli (" + words.length + " girildi).";
+      statusEl.textContent = "12 words required (" + words.length + " entered).";
       return;
     }
     btn.disabled = true;
-    statusEl.textContent = "Kasa açılıyor...";
+    statusEl.textContent = "Unlocking vault...";
 
     const derivedFp = await deriveMasterKey(phrase, pct => {
-      statusEl.textContent = "Kasa açılıyor (%" + pct + ")...";
+      statusEl.textContent = "Unlocking vault (" + pct + "%)...";
     });
 
     if (EXPECTED_FP && EXPECTED_FP !== "LOCKED" && derivedFp !== EXPECTED_FP) {
       btn.disabled = false;
       statusEl.className = "status-line err";
-      statusEl.textContent = "Kurtarma anahtarı uyuşmadı.";
+      statusEl.textContent = "Recovery phrase did not match.";
       return;
     }
 
@@ -1807,7 +1807,7 @@ async function unlockVault() {
   } catch (err) {
     btn.disabled = false;
     statusEl.className = "status-line err";
-    statusEl.textContent = "Çözme hatası.";
+    statusEl.textContent = "Decryption error.";
   }
 }
 
@@ -1854,9 +1854,9 @@ async function refreshBlobs() {
     decodedItems.sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0));
     renderSidebar();
     renderNotes();
-    setSyncVisual(true, "Eşitlendi");
+    setSyncVisual(true, "Synced");
   } catch (_) {
-    setSyncVisual(false, "Bağlantı bekleniyor");
+    setSyncVisual(false, "Waiting for connection");
   }
 }
 
@@ -1940,7 +1940,7 @@ function renderNotes() {
   if (filtered.length === 0) {
     const empty = document.createElement("div");
     empty.className = "empty-list";
-    empty.textContent = "Kayıt yok";
+    empty.textContent = "No items";
     listEl.appendChild(empty);
     return;
   }
@@ -1952,17 +1952,17 @@ function renderNotes() {
 
     const title = document.createElement("div");
     title.className = "note-row-title" + (item.isCompleted ? " done" : "");
-    title.textContent = item.title || "Başlıksız";
+    title.textContent = item.title || "Untitled";
 
     const previewText = cleanPreviewText(item.content);
     const preview = document.createElement("div");
     preview.className = "note-row-preview";
-    preview.textContent = previewText || "Boş not";
+    preview.textContent = previewText || "Empty note";
 
     const meta = document.createElement("div");
     meta.className = "note-row-meta";
     const dateSpan = document.createElement("span");
-    dateSpan.textContent = item.updatedAt ? new Date(item.updatedAt).toLocaleDateString("tr-TR", { day: "numeric", month: "short" }) : "";
+    dateSpan.textContent = item.updatedAt ? new Date(item.updatedAt).toLocaleDateString("en-US", { day: "numeric", month: "short" }) : "";
     meta.appendChild(dateSpan);
     (item.tags || []).slice(0, 2).forEach(t => {
       const ts = document.createElement("span");
@@ -1980,7 +1980,7 @@ function renderNotes() {
 
 function updateEditorControls() {
   const typeBtn = document.getElementById("typeToggleBtn");
-  typeBtn.textContent = editorType === "TASK" ? "Görev" : "Not";
+  typeBtn.textContent = editorType === "TASK" ? "Task" : "Note";
   typeBtn.classList.toggle("task", editorType === "TASK");
   document.getElementById("pinBtn").classList.toggle("active", editorPinned);
   document.getElementById("deleteBtn").classList.toggle("hidden", !editingItemId);
@@ -2033,7 +2033,7 @@ function loadItemIntoEditor(item, openMobile) {
   updateEditorControls();
   renderEditorAttachments(item);
   renderNotes();
-  setSyncVisual(true, "Kaydedildi");
+  setSyncVisual(true, "Saved");
   if (openMobile) document.getElementById("vaultArea").classList.add("mobile-editing");
 }
 
@@ -2048,7 +2048,7 @@ function createNewNote() {
   updateEditorControls();
   renderEditorAttachments(null);
   renderNotes();
-  setSyncVisual(true, "Yeni not");
+  setSyncVisual(true, "New note");
   document.getElementById("vaultArea").classList.add("mobile-editing");
   document.getElementById("newTitle").focus();
 }
@@ -2070,7 +2070,7 @@ function toggleEditorPin() {
 }
 
 function scheduleAutoSave() {
-  setSyncVisual(false, "Kaydediliyor...");
+  setSyncVisual(false, "Saving...");
   if (autoSaveTimer) clearTimeout(autoSaveTimer);
   autoSaveTimer = setTimeout(() => { saveEncryptedItem(); }, 1100);
 }
@@ -2079,7 +2079,7 @@ async function saveEncryptedItem() {
   const title = document.getElementById("newTitle").value.trim();
   const content = document.getElementById("newContent").value;
   if (!title && !content.trim()) {
-    setSyncVisual(true, "Hazır");
+    setSyncVisual(true, "Ready");
     return;
   }
   try {
@@ -2090,7 +2090,7 @@ async function saveEncryptedItem() {
     document.getElementById("deleteBtn").classList.remove("hidden");
     const item = Object.assign({}, existing || {}, {
       id, spaceId: "personal", keyVersion: 1, type: editorType,
-      title: title || "Başlıksız", content: content.trimEnd(),
+      title: title || "Untitled", content: content.trimEnd(),
       tags: editorTags.slice(),
       isPinned: editorPinned,
       isCompleted: existing ? !!existing.isCompleted : false,
@@ -2111,9 +2111,9 @@ async function saveEncryptedItem() {
     decodedItems.sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0));
     renderSidebar();
     renderNotes();
-    setSyncVisual(true, "Kaydedildi");
+    setSyncVisual(true, "Saved");
   } catch (_) {
-    setSyncVisual(false, "Bağlantı bekleniyor");
+    setSyncVisual(false, "Waiting for connection");
   }
 }
 
@@ -2134,9 +2134,9 @@ async function deleteEditingItem() {
     }
     renderSidebar();
     renderNotes();
-    setSyncVisual(true, "Silindi");
+    setSyncVisual(true, "Deleted");
   } catch (_) {
-    setSyncVisual(false, "Bağlantı bekleniyor");
+    setSyncVisual(false, "Waiting for connection");
   }
 }
 
@@ -2293,7 +2293,7 @@ function openPastedImage(file) {
   document.getElementById("pasteThumb").src = pendingPastePreviewUrl;
   document.getElementById("pasteCaptionInput").value = "";
   const kb = Math.max(1, Math.round((file.size || 0) / 1024));
-  document.getElementById("pasteMeta").textContent = "Hazır (" + kb + " KB) · JPEG olarak sıkıştırılır";
+  document.getElementById("pasteMeta").textContent = "Ready (" + kb + " KB) · Compressed as JPEG";
   document.getElementById("pasteSendBtn").disabled = false;
   document.getElementById("pasteComposer").classList.remove("hidden");
   document.getElementById("vaultArea").classList.add("mobile-editing");
@@ -2333,7 +2333,7 @@ function compressImageToJpegBlob(file, maxDim, quality) {
         ctx.drawImage(img, 0, 0, w, h);
         canvas.toBlob(blob => {
           if (blob) resolve(blob);
-          else reject(new Error("JPEG dönüşümü başarısız"));
+          else reject(new Error("JPEG conversion failed"));
         }, "image/jpeg", quality);
       } catch (err) {
         reject(err);
@@ -2341,7 +2341,7 @@ function compressImageToJpegBlob(file, maxDim, quality) {
     };
     img.onerror = () => {
       URL.revokeObjectURL(tempUrl);
-      reject(new Error("Görsel okunamadı"));
+      reject(new Error("Could not read image"));
     };
     img.src = tempUrl;
   });
@@ -2353,8 +2353,8 @@ async function sendPastedScreenshot() {
   const metaEl = document.getElementById("pasteMeta");
   const caption = (document.getElementById("pasteCaptionInput").value || "").trim();
   sendBtn.disabled = true;
-  metaEl.textContent = "Sıkıştırılıyor...";
-  setSyncVisual(false, "Yükleniyor...");
+  metaEl.textContent = "Compressing...";
+  setSyncVisual(false, "Uploading...");
 
   try {
     if (!lanAuthToken && EXPECTED_FP && EXPECTED_FP !== "LOCKED") {
@@ -2366,13 +2366,13 @@ async function sendPastedScreenshot() {
       : (Date.now().toString(36) + Math.floor(Math.random() * 999));
     const fileName = "shot_" + shotId + ".jpg";
 
-    metaEl.textContent = "Gönderiliyor (" + Math.max(1, Math.round(jpegBlob.size / 1024)) + " KB)...";
+    metaEl.textContent = "Sending (" + Math.max(1, Math.round(jpegBlob.size / 1024)) + " KB)...";
     const uploadRes = await fetch("/api/v1/attachments/" + encodeURIComponent(fileName), {
       method: "POST",
       headers: getAuthHeaders({ "Content-Type": "image/jpeg" }),
       body: jpegBlob
     });
-    if (!uploadRes.ok) throw new Error("Yükleme hatası HTTP " + uploadRes.status);
+    if (!uploadRes.ok) throw new Error("Upload error HTTP " + uploadRes.status);
 
     attachmentObjectUrlCache.set(fileName, URL.createObjectURL(jpegBlob));
 
@@ -2383,7 +2383,7 @@ async function sendPastedScreenshot() {
     const content = caption ? (caption + "\n\n![image](" + fileName + ")") : ("![image](" + fileName + ")");
     const item = {
       id, spaceId: "personal", keyVersion: 1, type: "NOTE",
-      title: caption || "Ekran Görüntüsü",
+      title: caption || "Screenshot",
       content,
       tags: activeTag ? [activeTag] : [],
       isPinned: false,
@@ -2407,11 +2407,11 @@ async function sendPastedScreenshot() {
     cancelPastedScreenshot();
     renderSidebar();
     loadItemIntoEditor(item, true);
-    setSyncVisual(true, "Gönderildi");
+    setSyncVisual(true, "Sent");
   } catch (err) {
     sendBtn.disabled = false;
-    metaEl.textContent = "Hata: " + (err && err.message ? err.message : "Gönderilemedi");
-    setSyncVisual(false, "Gönderilemedi");
+    metaEl.textContent = "Error: " + (err && err.message ? err.message : "Could not send");
+    setSyncVisual(false, "Send failed");
   }
 }
 </script>

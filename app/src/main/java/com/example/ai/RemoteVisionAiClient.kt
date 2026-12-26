@@ -78,13 +78,13 @@ object RemoteVisionAiClient {
 
         runCatching {
             val systemPrompt = buildString {
-                appendLine("Sen NetNot uygulamasının Türkçe bilen kişisel not asistanısın.")
-                appendLine("Sadece aşağıda verilen kullanıcı notları bağlamına dayanarak kısa, net ve faydalı yanıtlar ver.")
-                appendLine("Bilgi notlarda yoksa bunu açıkça belirt, uydurma.")
-                appendLine("İlgili notların başlıklarını kısaca anabilirsin.")
+                appendLine("You are the personal note assistant for the NetNot app.")
+                appendLine("Answer briefly, clearly, and helpfully using only the user notes context provided below.")
+                appendLine("If the information is not in the notes, say so clearly and do not make things up.")
+                appendLine("You may briefly mention the titles of relevant notes.")
                 if (contextText.isNotBlank()) {
                     appendLine()
-                    appendLine("--- İLGİLİ NOTLAR ---")
+                    appendLine("--- RELEVANT NOTES ---")
                     appendLine(contextText.take(6500))
                 }
             }.trim()
@@ -140,13 +140,13 @@ object RemoteVisionAiClient {
 
     suspend fun testConnection(config: RemoteAiConfig): Result<String> = withContext(Dispatchers.IO) {
         if (config.provider == RemoteAiProvider.NONE) {
-            return@withContext Result.failure(IllegalArgumentException("Önce bir sağlayıcı seçin"))
+            return@withContext Result.failure(IllegalArgumentException("Select a provider first"))
         }
         if (config.baseUrl.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("Base URL boş olamaz"))
+            return@withContext Result.failure(IllegalArgumentException("Base URL cannot be empty"))
         }
         if (config.modelName.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("Model adı boş olamaz"))
+            return@withContext Result.failure(IllegalArgumentException("Model name cannot be empty"))
         }
 
         runCatching {
@@ -162,7 +162,7 @@ object RemoteVisionAiClient {
                 put("messages", JSONArray().apply {
                     put(JSONObject().apply {
                         put("role", "user")
-                        put("content", "Sadece OK yaz.")
+                        put("content", "Reply with OK only.")
                     })
                 })
             }
@@ -178,9 +178,9 @@ object RemoteVisionAiClient {
 
             val reply = extractChatText(config.provider, body)?.trim().orEmpty()
             if (reply.isNotBlank()) {
-                "Bağlantı başarılı (${config.modelName.trim()})"
+                "Connection successful (${config.modelName.trim()})"
             } else {
-                "Sunucu yanıt verdi ancak metin boştu"
+                "Server responded, but the text was empty"
             }
         }
     }

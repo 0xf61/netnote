@@ -113,11 +113,11 @@ import java.util.Date
 import java.util.Locale
 
 private val RepeatOptions = listOf(
-    "Tekrarlanmaz",
-    "Her Gün",
-    "Her Hafta",
-    "Her Ay",
-    "Her Yıl"
+    "Never",
+    "Daily",
+    "Weekly",
+    "Monthly",
+    "Yearly"
 )
 
 /**
@@ -157,7 +157,7 @@ fun EssentialSquareCheckbox(
             if (checked) {
                 Icon(
                     imageVector = Icons.Filled.Check,
-                    contentDescription = "Tamamlandı",
+                    contentDescription = "Completed",
                     tint = MaterialTheme.colorScheme.background,
                     modifier = Modifier.size(14.dp)
                 )
@@ -263,17 +263,18 @@ fun EssentialNoteDetailScreen(
             preferLive && liveExtraction.aiHeadline.isNotBlank() -> liveExtraction.aiHeadline
             !item.aiHeadline.isNullOrBlank() -> item.aiHeadline
             liveExtraction.aiHeadline.isNotBlank() -> liveExtraction.aiHeadline
-            else -> item.title.ifBlank { "NOT" }
+            else -> item.title.ifBlank { "NOTE" }
         }
         chosen.uppercase(trLocale)
     }
 
     val sectionTitle = remember(item.aiSectionTitle, liveExtraction.sectionTitle) {
-        when {
+        val resolved = when {
             !item.aiSectionTitle.isNullOrBlank() && item.aiSectionTitle != "DETAYLAR" -> item.aiSectionTitle
-            liveExtraction.sectionTitle.isNotBlank() -> liveExtraction.sectionTitle
-            else -> "DETAYLAR"
-        }.uppercase(trLocale)
+            liveExtraction.sectionTitle.isNotBlank() && liveExtraction.sectionTitle != "DETAYLAR" -> liveExtraction.sectionTitle
+            else -> "DETAILS"
+        }
+        if (resolved.equals("DETAYLAR", ignoreCase = true)) "DETAILS" else resolved.uppercase(trLocale)
     }
 
     val detailLines = remember(item, liveExtraction) {
@@ -306,11 +307,11 @@ fun EssentialNoteDetailScreen(
     val resolvedTaskTitle = remember(item, liveExtraction) {
         item.aiTaskTitle?.takeIf { it.isNotBlank() }
             ?: liveExtraction.aiTaskTitle.takeIf { it.isNotBlank() && (item.isTaskNote || liveExtraction.shouldAutoCreateTaskAndCalendar) }
-            ?: item.title.ifBlank { "Görev" }
+            ?: item.title.ifBlank { "Task" }
     }
     val showLinkedTask = item.isTaskNote
     val (taskDateLabel, taskUrgent) = remember(item.dueDateMillis) {
-        formatEssentialTaskDate(item.dueDateMillis, trLocale)
+        formatEssentialTaskDate(item.dueDateMillis, Locale.ENGLISH)
     }
 
     Box(
@@ -349,7 +350,7 @@ fun EssentialNoteDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Geri",
+                            contentDescription = "Back",
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(22.dp)
                         )
@@ -375,12 +376,12 @@ fun EssentialNoteDetailScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Edit,
-                                contentDescription = "Düzenle",
+                                contentDescription = "Edit",
                                 tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Düzenle",
+                                text = "Edit",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -402,7 +403,7 @@ fun EssentialNoteDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.MoreHoriz,
-                                    contentDescription = "Diğer seçenekler",
+                                    contentDescription = "More options",
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -414,7 +415,7 @@ fun EssentialNoteDetailScreen(
                             onDismissRequest = { showOverflowMenu = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text(if (item.isTaskNote) "Nota Çevir" else "Göreve Çevir") },
+                                text = { Text(if (item.isTaskNote) "Convert to note" else "Convert to task") },
                                 leadingIcon = { Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                 onClick = {
                                     showOverflowMenu = false
@@ -422,31 +423,31 @@ fun EssentialNoteDetailScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text(if (item.isPinned) "Sabitlemeyi Kaldır" else "Sabitle") },
+                                text = { Text(if (item.isPinned) "Unpin" else "Pin") },
                                 leadingIcon = { Icon(Icons.Filled.PushPin, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                 onClick = { showOverflowMenu = false; onTogglePin() }
                             )
                             if (imageFile != null) {
                                 if (hasLocalVlm) {
                                     DropdownMenuItem(
-                                        text = { Text("Vision AI ile Yeniden Analiz Et") },
+                                        text = { Text("Re-analyze with Vision AI") },
                                         leadingIcon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp)) },
                                         onClick = { showOverflowMenu = false; onReanalyzeWithVlm() }
                                     )
                                 }
                                 DropdownMenuItem(
-                                    text = { Text("Görseli Kırp / İşaretle") },
+                                    text = { Text("Crop / annotate image") },
                                     leadingIcon = { Icon(Icons.Filled.Crop, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                     onClick = { showOverflowMenu = false; onOpenScreenshotAnnotator(imageFile) }
                                 )
                             }
                             DropdownMenuItem(
-                                text = { Text("Takvime Aktar") },
+                                text = { Text("Export to calendar") },
                                 leadingIcon = { Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                 onClick = { showOverflowMenu = false; onExportCalendar() }
                             )
                             DropdownMenuItem(
-                                text = { Text("Sil", color = DangerCrimson) },
+                                text = { Text("Delete", color = DangerCrimson) },
                                 leadingIcon = { Icon(Icons.Filled.DeleteOutline, contentDescription = null, tint = DangerCrimson, modifier = Modifier.size(16.dp)) },
                                 onClick = { showOverflowMenu = false; onDelete() }
                             )
@@ -475,7 +476,7 @@ fun EssentialNoteDetailScreen(
                         Box(modifier = Modifier.fillMaxWidth()) {
                             Image(
                                 bitmap = bitmap.asImageBitmap(),
-                                contentDescription = "Yakalanan ekran görüntüsü",
+                                contentDescription = "Captured screenshot",
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -497,7 +498,7 @@ fun EssentialNoteDetailScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Crop,
-                                        contentDescription = "Görseli düzenle",
+                                        contentDescription = "Edit image",
                                         tint = Color.White,
                                         modifier = Modifier.size(17.dp)
                                     )
@@ -573,7 +574,7 @@ fun EssentialNoteDetailScreen(
                         ) {
                             Icon(
                                 imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = if (isPlaying) "Durdur" else "Sesli notu oynat",
+                                contentDescription = if (isPlaying) "Pause" else "Play voice note",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -584,7 +585,7 @@ fun EssentialNoteDetailScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = if (isPlaying) "Oynatılıyor · ${item.audioDurationSec}s" else "Sesli Not · ${item.audioDurationSec}s",
+                                text = if (isPlaying) "Playing · ${item.audioDurationSec}s" else "Voice note · ${item.audioDurationSec}s",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -726,12 +727,12 @@ fun EssentialNoteDetailScreen(
                                     ) {
                                         Icon(
                                             imageVector = if (copiedKeyRecently) Icons.Filled.Check else Icons.Filled.ContentCopy,
-                                            contentDescription = if (copiedKeyRecently) "Kopyalandı" else "Kopyala",
+                                            contentDescription = if (copiedKeyRecently) "Copied" else "Copy",
                                             tint = if (copiedKeyRecently) PhosphorGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(13.dp)
                                         )
                                         Text(
-                                            text = if (copiedKeyRecently) "Kopyalandı" else "Kopyala",
+                                            text = if (copiedKeyRecently) "Copied" else "Copy",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (copiedKeyRecently) PhosphorGreen else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -778,14 +779,14 @@ fun EssentialNoteDetailScreen(
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = "Daha derin görsel analiz için Ayarlar → Harici Vision AI (Ollama / OpenRouter) bağlayın",
+                                text = "For deeper image analysis, connect Remote Vision AI in Settings",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
                             )
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Ayarları aç",
+                                contentDescription = "Open settings",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -808,7 +809,7 @@ fun EssentialNoteDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "KOLEKSİYONLAR",
+                            text = "COLLECTIONS",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 letterSpacing = 1.8.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -870,7 +871,7 @@ fun EssentialNoteDetailScreen(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "Koleksiyona ekle",
+                                        text = "Add to collection",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -901,7 +902,7 @@ fun EssentialNoteDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "GÖREVLER",
+                                    text = "TASKS",
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         letterSpacing = 1.8.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -916,7 +917,7 @@ fun EssentialNoteDetailScreen(
                                     color = MaterialTheme.colorScheme.background
                                 ) {
                                     Text(
-                                        text = "Nota çevir",
+                                        text = "Convert to note",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -963,7 +964,7 @@ fun EssentialNoteDetailScreen(
                                 }
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = "Görev detayını aç",
+                                    contentDescription = "Open task details",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -997,7 +998,7 @@ fun EssentialNoteDetailScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "Görev olarak ekle",
+                                    text = "Add as task",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1035,7 +1036,7 @@ fun EssentialNoteDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
-                    text = "Koleksiyonlar",
+                    text = "Collections",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -1048,7 +1049,7 @@ fun EssentialNoteDetailScreen(
                     OutlinedTextField(
                         value = newCollectionDraft,
                         onValueChange = { newCollectionDraft = it },
-                        placeholder = { Text("Yeni koleksiyon adı") },
+                        placeholder = { Text("New collection name") },
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
@@ -1068,13 +1069,13 @@ fun EssentialNoteDetailScreen(
                         enabled = newCollectionDraft.isNotBlank(),
                         modifier = Modifier.testTag("collection_add_new_btn")
                     ) {
-                        Text("Ekle")
+                        Text("Add")
                     }
                 }
 
                 if (knownCollections.isEmpty()) {
                     Text(
-                        text = "Henüz koleksiyon yok. Yukarıdan yeni bir koleksiyon oluştur.",
+                        text = "No collections yet. Create one above.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1130,7 +1131,7 @@ fun EssentialNoteDetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = { showCollectionsSheet = false }) {
-                        Text("İptal")
+                        Text("Cancel")
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
@@ -1140,7 +1141,7 @@ fun EssentialNoteDetailScreen(
                         },
                         modifier = Modifier.testTag("collection_save_btn")
                     ) {
-                        Text("Kaydet")
+                        Text("Save")
                     }
                 }
             }
@@ -1167,7 +1168,7 @@ fun EssentialTaskDetailScreen(
     onExportCalendar: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val trLocale = remember { Locale.forLanguageTag("tr") }
+    val trLocale = remember { Locale.ENGLISH }
     val fullDateFmt = remember { SimpleDateFormat("dd MMMM yyyy", trLocale) }
     val timeFmt = remember { SimpleDateFormat("HH:mm", trLocale) }
     val createdFmt = remember { SimpleDateFormat("dd MMM yyyy · HH:mm", trLocale) }
@@ -1184,9 +1185,16 @@ fun EssentialTaskDetailScreen(
     val tomorrowStart = remember(todayStart) { todayStart + 24L * 60L * 60L * 1000L }
     val isUrgent = dueMillis != null && dueMillis < tomorrowStart && !item.isCompleted
 
-    val dateText = dueMillis?.let { fullDateFmt.format(Date(it)) } ?: "Tarih ekle"
-    val timeText = dueMillis?.let { timeFmt.format(Date(it)) } ?: "Saat ekle"
-    val repeatText = item.repeatRule?.takeIf { it.isNotBlank() } ?: "Tekrarlanmaz"
+    val dateText = dueMillis?.let { fullDateFmt.format(Date(it)) } ?: "Add date"
+    val timeText = dueMillis?.let { timeFmt.format(Date(it)) } ?: "Add time"
+    val repeatText = when (val raw = item.repeatRule?.trim()) {
+        null, "", "Tekrarlanmaz" -> "Never"
+        "Her Gün" -> "Daily"
+        "Her Hafta" -> "Weekly"
+        "Her Ay" -> "Monthly"
+        "Her Yıl" -> "Yearly"
+        else -> raw
+    }
 
     if (showDatePicker) {
         val datePickerState = rememberDatePickerState(
@@ -1215,7 +1223,7 @@ fun EssentialTaskDetailScreen(
                         }
                         showDatePicker = false
                     }
-                ) { Text("Tamam") }
+                ) { Text("Done") }
             },
             dismissButton = {
                 Row {
@@ -1223,9 +1231,9 @@ fun EssentialTaskDetailScreen(
                         TextButton(onClick = {
                             onUpdateTaskSchedule(null, item.repeatRule)
                             showDatePicker = false
-                        }) { Text("Temizle") }
+                        }) { Text("Clear") }
                     }
-                    TextButton(onClick = { showDatePicker = false }) { Text("İptal") }
+                    TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
                 }
             }
         ) {
@@ -1244,7 +1252,7 @@ fun EssentialTaskDetailScreen(
         )
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
-            title = { Text("Saat Seç", style = MaterialTheme.typography.titleMedium) },
+            title = { Text("Pick time", style = MaterialTheme.typography.titleMedium) },
             text = {
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     TimePicker(state = timePickerState)
@@ -1263,10 +1271,10 @@ fun EssentialTaskDetailScreen(
                         onUpdateTaskSchedule(updated, item.repeatRule)
                         showTimePicker = false
                     }
-                ) { Text("Tamam") }
+                ) { Text("Done") }
             },
             dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) { Text("İptal") }
+                TextButton(onClick = { showTimePicker = false }) { Text("Cancel") }
             }
         )
     }
@@ -1284,7 +1292,7 @@ fun EssentialTaskDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "TEKRAR",
+                    text = "REPEAT",
                     style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.6.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 4.dp)
@@ -1293,7 +1301,7 @@ fun EssentialTaskDetailScreen(
                     val active = repeatText == opt
                     Surface(
                         onClick = {
-                            onUpdateTaskSchedule(dueMillis, if (opt == "Tekrarlanmaz") null else opt)
+                            onUpdateTaskSchedule(dueMillis, if (opt == "Never") null else opt)
                             showRepeatSheet = false
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -1316,7 +1324,7 @@ fun EssentialTaskDetailScreen(
                             if (active) {
                                 Icon(
                                     imageVector = Icons.Filled.Check,
-                                    contentDescription = "Seçili",
+                                    contentDescription = "Selected",
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -1342,7 +1350,7 @@ fun EssentialTaskDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "GÖREV BİLGİSİ",
+                    text = "TASK INFO",
                     style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.8.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1370,9 +1378,9 @@ fun EssentialTaskDetailScreen(
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 if (!item.sourceAppName.isNullOrBlank()) {
-                    InfoMetaRow("Kaynak Uygulama", item.sourceAppName)
+                    InfoMetaRow("Source app", item.sourceAppName)
                 }
-                InfoMetaRow("Oluşturuldu", createdFmt.format(Date(item.createdAt)))
+                InfoMetaRow("Created", createdFmt.format(Date(item.createdAt)))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1384,7 +1392,7 @@ fun EssentialTaskDetailScreen(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "AES-256-GCM Uçtan Uca Şifreli",
+                        text = "AES-256-GCM end-to-end encrypted",
                         style = MaterialTheme.typography.labelMedium,
                         color = PhosphorGreen
                     )
@@ -1414,7 +1422,7 @@ fun EssentialTaskDetailScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Cihaz Takvimine Aktar",
+                            text = "Export to device calendar",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -1461,7 +1469,7 @@ fun EssentialTaskDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Geri",
+                            contentDescription = "Back",
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(22.dp)
                         )
@@ -1469,7 +1477,7 @@ fun EssentialTaskDetailScreen(
                 }
 
                 Text(
-                    text = "GÖREV",
+                    text = "TASK",
                     style = MaterialTheme.typography.labelMedium.copy(
                         letterSpacing = 2.sp,
                         fontWeight = FontWeight.SemiBold
@@ -1492,12 +1500,12 @@ fun EssentialTaskDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.SwapHoriz,
-                            contentDescription = "Nota çevir",
+                            contentDescription = "Convert to note",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = "Nota Çevir",
+                            text = "Convert to note",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -1574,7 +1582,7 @@ fun EssentialTaskDetailScreen(
 
                         TaskDetailMetaRow(
                             icon = Icons.Filled.CalendarMonth,
-                            label = "Tarih",
+                            label = "Date",
                             value = dateText,
                             valueColor = if (isUrgent) DangerCrimson else MaterialTheme.colorScheme.onSurface,
                             testTag = "task_detail_date_row",
@@ -1583,7 +1591,7 @@ fun EssentialTaskDetailScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
                         TaskDetailMetaRow(
                             icon = Icons.Filled.Schedule,
-                            label = "Saat",
+                            label = "Time",
                             value = timeText,
                             valueColor = if (isUrgent) DangerCrimson else MaterialTheme.colorScheme.onSurface,
                             testTag = "task_detail_time_row",
@@ -1592,7 +1600,7 @@ fun EssentialTaskDetailScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
                         TaskDetailMetaRow(
                             icon = Icons.Filled.Repeat,
-                            label = "Tekrar",
+                            label = "Repeat",
                             value = repeatText,
                             valueColor = MaterialTheme.colorScheme.onSurface,
                             testTag = "task_detail_repeat_row",
@@ -1621,7 +1629,7 @@ fun EssentialTaskDetailScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "BAĞLI NOT & DETAYLAR",
+                                    text = "LINKED NOTE & DETAILS",
                                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1636,7 +1644,7 @@ fun EssentialTaskDetailScreen(
                             }
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Not detayına git",
+                                contentDescription = "Open note details",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1666,21 +1674,21 @@ fun EssentialTaskDetailScreen(
             ) {
                 FloatingMiniActionPill(
                     icon = Icons.Outlined.Info,
-                    label = "Bilgi",
+                    label = "Info",
                     tint = MaterialTheme.colorScheme.onSurface,
                     testTag = "task_action_info",
                     onClick = { showInfoSheet = true }
                 )
                 FloatingMiniActionPill(
                     icon = Icons.Outlined.Delete,
-                    label = "Sil",
+                    label = "Delete",
                     tint = DangerCrimson,
                     testTag = "task_action_delete",
                     onClick = onDelete
                 )
                 FloatingMiniActionPill(
                     icon = Icons.Outlined.Edit,
-                    label = "Düzenle",
+                    label = "Edit",
                     tint = MaterialTheme.colorScheme.onSurface,
                     testTag = "task_action_edit",
                     onClick = onOpenEditor

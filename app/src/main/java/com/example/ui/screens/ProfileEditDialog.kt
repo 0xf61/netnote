@@ -144,9 +144,9 @@ fun ProfileEditDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("PROFİL & KİMLİK", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("PROFILE & IDENTITY", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "Kapat", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Close, contentDescription = "Close", modifier = Modifier.size(18.dp))
                     }
                 }
 
@@ -172,7 +172,7 @@ fun ProfileEditDialog(
                         if (avatarBitmap != null) {
                             Image(
                                 bitmap = avatarBitmap.asImageBitmap(),
-                                contentDescription = "Profil Fotoğrafı",
+                                contentDescription = "Profile photo",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.size(60.dp)
                             )
@@ -202,7 +202,7 @@ fun ProfileEditDialog(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(Icons.Filled.CameraAlt, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                                    Text("Fotoğraf Seç", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text("Choose photo", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                             if (avatarBitmap != null) {
@@ -219,7 +219,7 @@ fun ProfileEditDialog(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(Icons.Filled.DeleteOutline, contentDescription = "Fotoğrafı Kaldır", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                                        Icon(Icons.Filled.DeleteOutline, contentDescription = "Remove photo", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                                     }
                                 }
                             }
@@ -235,7 +235,7 @@ fun ProfileEditDialog(
                 OutlinedTextField(
                     value = displayName,
                     onValueChange = { displayName = it },
-                    label = { Text("Ad Soyad / Takma Ad") },
+                    label = { Text("Display name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("profile_name_input")
                 )
@@ -243,7 +243,7 @@ fun ProfileEditDialog(
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
-                    label = { Text("E-posta veya Kimlik Adresi") },
+                    label = { Text("Email or handle") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("profile_email_input")
                 )
@@ -251,7 +251,7 @@ fun ProfileEditDialog(
                 OutlinedTextField(
                     value = bio,
                     onValueChange = { bio = it },
-                    label = { Text("Unvan / Durum Notu") },
+                    label = { Text("Title / status") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("profile_bio_input")
                 )
@@ -264,7 +264,7 @@ fun ProfileEditDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("İPTAL")
+                        Text("CANCEL")
                     }
                     Button(
                         onClick = {
@@ -273,7 +273,7 @@ fun ProfileEditDialog(
                         },
                         modifier = Modifier.testTag("profile_save_button")
                     ) {
-                        Text("GÜNCELLE")
+                        Text("SAVE")
                     }
                 }
             }

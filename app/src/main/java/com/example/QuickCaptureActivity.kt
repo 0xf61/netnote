@@ -527,7 +527,7 @@ class QuickCaptureActivity : ComponentActivity() {
                                 spaceId = PERSONAL_SPACE_ID,
                                 type = VaultItemType.NOTE,
                                 pageIcon = "",
-                                title = title.ifBlank { "Not" },
+                                title = title.ifBlank { "Note" },
                                 content = sharedPlainText,
                                 tags = tags,
                                 sourceAppName = sourceApp?.displayName,
@@ -594,7 +594,7 @@ class QuickCaptureActivity : ComponentActivity() {
                                                 (structured.shouldAutoCreateTaskAndCalendar || cleanOcr.isNotBlank()) -> structured.aiHeadline
                                             cleanCaption.isNotBlank() -> cleanCaption
                                             structured.aiHeadline.isNotBlank() -> structured.aiHeadline
-                                            else -> visualAnalysis?.suggestedTitle ?: "Not"
+                                            else -> visualAnalysis?.suggestedTitle ?: "Note"
                                         }
                                         val mergedTags = buildList {
                                             if (structured.shouldAutoCreateTaskAndCalendar) add("task")
@@ -730,9 +730,9 @@ class QuickCaptureActivity : ComponentActivity() {
                                     structured.aiHeadline.isNotBlank() -> structured.aiHeadline
                                     structured.shouldAutoCreateTaskAndCalendar -> structured.structuredTitle
                                     !visualAnalysis?.suggestedTitle.isNullOrBlank() -> visualAnalysis!!.suggestedTitle
-                                    audioFile != null -> "Sesli Not (${audioDur}s)"
-                                    activeSource != null -> "${activeSource.displayName} Notu"
-                                    else -> "Not"
+                                    audioFile != null -> "Voice Note (${audioDur}s)"
+                                    activeSource != null -> "${activeSource.displayName} Note"
+                                    else -> "Note"
                                 }
 
                                 val body = buildString {
@@ -919,7 +919,7 @@ class QuickCaptureActivity : ComponentActivity() {
             allowAutoTaskPromotion = allowAutoTaskPromotion,
             remoteConfig = activeRemoteConfig
         )
-        val toastMsg = outcome?.userNotice ?: if (saved.isTaskNote) "Görev olarak kaydedildi" else "Not olarak kaydedildi"
+        val toastMsg = outcome?.userNotice ?: if (saved.isTaskNote) "Saved as task" else "Saved as note"
         withContext(Dispatchers.Main) {
             Toast.makeText(applicationContext, toastMsg, Toast.LENGTH_SHORT).show()
         }
@@ -1104,12 +1104,12 @@ private fun EssentialSpaceCaptureOverlay(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Screenshot,
-                                contentDescription = "Ekran Görüntüsü",
+                                contentDescription = "Screenshot",
                                 tint = EssentialAccentGold,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Ekran Yakala",
+                                text = "Capture",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = Color.White
                             )
@@ -1133,7 +1133,7 @@ private fun EssentialSpaceCaptureOverlay(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.OpenInFull,
-                                contentDescription = "Uygulamayı Aç",
+                                contentDescription = "Open app",
                                 tint = Color.White.copy(alpha = 0.82f),
                                 modifier = Modifier.size(17.dp)
                             )
@@ -1152,7 +1152,7 @@ private fun EssentialSpaceCaptureOverlay(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
-                                contentDescription = "Kapat",
+                                contentDescription = "Close",
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1204,7 +1204,7 @@ private fun EssentialSpaceCaptureOverlay(
                         ) {
                             Image(
                                 bitmap = capturedBitmap.asImageBitmap(),
-                                contentDescription = "Yakalanan ekran görüntüsü",
+                                contentDescription = "Captured screenshot",
                                 contentScale = ContentScale.Fit,
                                 alpha = if (includeScreenshot) 1f else 0.45f,
                                 modifier = Modifier
@@ -1328,9 +1328,9 @@ private fun EssentialSpaceCaptureOverlay(
                                     )
                                     Text(
                                         text = if (includeScreenshot) {
-                                            "SS Eklenecek ✓"
+                                            "Screenshot attached ✓"
                                         } else {
-                                            "SS eklemek için dokun"
+                                            "Tap to attach screenshot"
                                         },
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                         color = if (includeScreenshot) Color.Black else Color.White,
@@ -1354,7 +1354,7 @@ private fun EssentialSpaceCaptureOverlay(
                                         color = Color.Black.copy(alpha = 0.78f)
                                     ) {
                                         Text(
-                                            text = "Sıfırla",
+                                            text = "Reset",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = EssentialAccentGold,
                                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
@@ -1375,12 +1375,12 @@ private fun EssentialSpaceCaptureOverlay(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.Crop,
-                                            contentDescription = "Çiz / Düzenle",
+                                            contentDescription = "Draw / Edit",
                                             tint = Color.White,
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
-                                            text = "Çiz",
+                                            text = "Draw",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = Color.White
                                         )
@@ -1407,7 +1407,7 @@ private fun EssentialSpaceCaptureOverlay(
                                             color = EssentialAccentGold
                                         )
                                         Text(
-                                            text = "AI analiz ediyor...",
+                                            text = "Analyzing...",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = Color.White.copy(alpha = 0.78f)
                                         )
@@ -1434,7 +1434,7 @@ private fun EssentialSpaceCaptureOverlay(
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
-                                            text = "${st.structuredTitle} · Görev & Takvim",
+                                            text = "${st.structuredTitle} · Task & Calendar",
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                             color = Color.White,
                                             maxLines = 1,
@@ -1476,14 +1476,14 @@ private fun EssentialSpaceCaptureOverlay(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Screenshot,
-                                        contentDescription = "Ekran Yakala",
+                                        contentDescription = "Capture screen",
                                         tint = EssentialAccentGold,
                                         modifier = Modifier.size(26.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Text(
-                                    text = if (screenshotErrorMessage != null) "Ekran Görüntüsü Alınamadı" else "Ekran Görüntüsü Yakala",
+                                    text = if (screenshotErrorMessage != null) "Couldn't capture screen" else "Capture screen",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = Color.White
                                 )
@@ -1506,11 +1506,11 @@ private fun EssentialSpaceCaptureOverlay(
                                 }
                                 Text(
                                     text = if (sourceApp != null) {
-                                        "Kaynak: ${sourceApp.displayName}"
+                                        "Source: ${sourceApp.displayName}"
                                     } else if (screenshotErrorMessage != null) {
-                                        "Manuel SS için dokunun veya alttan not / ses kaydedin"
+                                        "Tap to capture manually, or add a note or voice below"
                                     } else {
-                                        "Görsel bağlam ekle veya alttan not / ses kaydet"
+                                        "Add a screenshot, note, or voice memo"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (sourceApp != null) EssentialAccentGold else Color.White.copy(alpha = 0.56f)
@@ -1540,13 +1540,13 @@ private fun EssentialSpaceCaptureOverlay(
                                 ) {
                                     Icon(
                                         imageVector = if (isAudioPreviewPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow,
-                                        contentDescription = if (isAudioPreviewPlaying) "Durdur" else "Dinle",
+                                        contentDescription = if (isAudioPreviewPlaying) "Stop" else "Play",
                                         tint = EssentialAccentOrange,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
                                 Text(
-                                    text = if (isAudioPreviewPlaying) "Oynatılıyor (${recordedAudioDuration}s)" else "Ses kaydı hazır (${recordedAudioDuration}s)",
+                                    text = if (isAudioPreviewPlaying) "Playing (${recordedAudioDuration}s)" else "Voice memo ready (${recordedAudioDuration}s)",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White
                                 )
@@ -1559,7 +1559,7 @@ private fun EssentialSpaceCaptureOverlay(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Close,
-                                        contentDescription = "Ses kaydını sil",
+                                        contentDescription = "Delete voice memo",
                                         tint = Color.White.copy(alpha = 0.65f),
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -1600,7 +1600,7 @@ private fun EssentialSpaceCaptureOverlay(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "Not",
+                                    text = "Note",
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontWeight = if (!isTaskSelected) FontWeight.SemiBold else FontWeight.Medium
                                     ),
@@ -1631,7 +1631,7 @@ private fun EssentialSpaceCaptureOverlay(
                                     )
                                 }
                                 Text(
-                                    text = "Görev",
+                                    text = "Task",
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontWeight = if (isTaskSelected) FontWeight.SemiBold else FontWeight.Medium
                                     ),
@@ -1730,7 +1730,7 @@ private fun EssentialSpaceCaptureOverlay(
                         ) {
                             Icon(
                                 imageVector = if (voiceRecording) Icons.Filled.Stop else Icons.Filled.Mic,
-                                contentDescription = if (voiceRecording) "Kaydı Bitir ve Kaydet" else "Sesli Not Kaydet (Dokun veya Basılı Tut)",
+                                contentDescription = if (voiceRecording) "Stop and save" else "Record voice note (tap or hold)",
                                 tint = if (voiceRecording) Color.White else EssentialAccentGold,
                                 modifier = Modifier.size(23.dp)
                             )
@@ -1748,7 +1748,7 @@ private fun EssentialSpaceCaptureOverlay(
                                 DotMatrixWaveform(amplitudes = voiceAmplitudes, isRecording = true)
                             }
                             Text(
-                                text = if (isMicHoldToTalk || isGlobalHoldVoice) "${voiceDurationSec}s · Bırak" else "${voiceDurationSec}s · Bitir",
+                                text = if (isMicHoldToTalk || isGlobalHoldVoice) "${voiceDurationSec}s · Release" else "${voiceDurationSec}s · Done",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 color = EssentialAccentGold
                             )
@@ -1771,7 +1771,7 @@ private fun EssentialSpaceCaptureOverlay(
                             decorationBox = { inner ->
                                 if (draft.isEmpty()) {
                                     Text(
-                                        text = "Not ekle...",
+                                        text = "Add a note...",
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = Color.White.copy(alpha = 0.45f)
                                     )
@@ -1799,7 +1799,7 @@ private fun EssentialSpaceCaptureOverlay(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.ArrowUpward,
-                                contentDescription = "Kaydet",
+                                contentDescription = "Save",
                                 tint = if (canSubmit) Color.White else Color.White.copy(alpha = 0.35f),
                                 modifier = Modifier.size(21.dp)
                             )

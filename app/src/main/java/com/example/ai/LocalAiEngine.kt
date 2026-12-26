@@ -36,14 +36,14 @@ object LocalAiEngine {
     )
 
     private val categoryMap = mapOf(
-        "toplantı" to listOf("toplantı", "meeting", "sunum", "ekip", "gündem", "görüşme"),
-        "iş" to listOf("proje", "rapor", "sprint", "teslim", "teklif", "müşteri", "ofis"),
-        "yazılım" to listOf("api", "bug", "git", "kotlin", "android", "sunucu", "kod", "deploy"),
-        "finans" to listOf("fatura", "ödeme", "bütçe", "banka", "harcama", "maaş"),
-        "alışveriş" to listOf("market", "sipariş", "liste", "alınacak", "kahve"),
-        "fikir" to listOf("fikir", "tasarım", "konsept", "ilham", "deneme"),
-        "sağlık" to listOf("doktor", "randevu", "spor", "koşu", "ilaç", "uyku"),
-        "kişisel" to listOf("ev", "aile", "tatil", "seyahat", "kitap", "günlük")
+        "meeting" to listOf("toplantı", "meeting", "sunum", "ekip", "gündem", "görüşme"),
+        "work" to listOf("proje", "rapor", "sprint", "teslim", "teklif", "müşteri", "ofis"),
+        "software" to listOf("api", "bug", "git", "kotlin", "android", "sunucu", "kod", "deploy"),
+        "finance" to listOf("fatura", "ödeme", "bütçe", "banka", "harcama", "maaş"),
+        "shopping" to listOf("market", "sipariş", "liste", "alınacak", "kahve"),
+        "idea" to listOf("fikir", "tasarım", "konsept", "ilham", "deneme"),
+        "health" to listOf("doktor", "randevu", "spor", "koşu", "ilaç", "uyku"),
+        "personal" to listOf("ev", "aile", "tatil", "seyahat", "kitap", "günlük")
     )
 
     private val exactActionWords = setOf(
@@ -86,7 +86,8 @@ object LocalAiEngine {
                     (tag.equals("task", ignoreCase = true) ||
                         tag.equals("görev", ignoreCase = true) ||
                         tag.equals("gorev", ignoreCase = true) ||
-                        tag.equals("etkinlik", ignoreCase = true))
+                        tag.equals("etkinlik", ignoreCase = true) ||
+                        tag.equals("event", ignoreCase = true))
             }
             .distinct()
             .take(5)
@@ -101,7 +102,7 @@ object LocalAiEngine {
 
     fun summarize(title: String, content: String, sentenceLimit: Int = 2): String {
         val plain = removeMarkdownMarkup(content).trim()
-        if (plain.isEmpty()) return title.ifBlank { "Özetlenecek metin bulunamadı." }
+        if (plain.isEmpty()) return title.ifBlank { "No text found to summarize." }
 
         val parts = plain.split(Regex("[.!?\\n]+"))
             .map { it.trim() }
@@ -256,11 +257,11 @@ object LocalAiEngine {
 
     fun formatRawTranscriptToMarkdown(rawTranscript: String): Pair<String, String> {
         val text = rawTranscript.trim()
-        if (text.isEmpty()) return "Sesli Not" to ""
+        if (text.isEmpty()) return "Voice Note" to ""
         val lines = text.split(Regex("[.!?\\n]+")).map { it.trim() }.filter { it.isNotEmpty() }
-        val heading = lines.firstOrNull()?.take(48) ?: "Sesli Not"
+        val heading = lines.firstOrNull()?.take(48) ?: "Voice Note"
         val body = buildString {
-            appendLine("## Sesli Döküm")
+            appendLine("## Voice Transcript")
             appendLine()
             lines.forEach { line ->
                 val lower = line.lowercase(trLocale)
