@@ -830,6 +830,8 @@ let dragDepthCounter = 0;
 let attachmentRenderSeq = 0;
 let pairPollTimer = null;
 let pairExpireTimer = null;
+let liveSyncTimer = null;
+let isRefreshingBlobs = false;
 let currentPairSessionId = "";
 let currentPairSecretHex = "";
 let lastSyncServerTime = 0;
@@ -1239,14 +1241,72 @@ async function importDirectRawKey(keyBytes) {
   return bytesToHexUpper(fpHash.subarray(0, 8));
 }
 
+function getSessionStorageKey() {
+  return "netnot_web_session_v1:" + (EXPECTED_FP || "LOCKED");
+}
+
+function persistUnlockedSession() {
+  try {
+    if (!rawKeyBytes || rawKeyBytes.length !== 32) return;
+    sessionStorage.setItem(getSessionStorageKey(), JSON.stringify({
+      keyB64: bytesToB64(rawKeyBytes),
+      token: lanAuthToken || "",
+      fp: EXPECTED_FP || ""
+    }));
+  } catch (_) {}
+}
+
+async function tryRestoreUnlockedSession() {
+  try {
+    const raw = sessionStorage.getItem(getSessionStorageKey());
+    if (!raw) return false;
+    const saved = JSON.parse(raw);
+    if (!saved || !saved.keyB64) return false;
+    const keyBytes = b64ToBytes(String(saved.keyB64));
+    if (keyBytes.length !== 32) return false;
+    const derivedFp = await importDirectRawKey(keyBytes);
+    if (EXPECTED_FP && EXPECTED_FP !== "LOCKED" && derivedFp !== EXPECTED_FP) {
+      sessionStorage.removeItem(getSessionStorageKey());
+      return false;
+    }
+    if (saved.token) {
+      lanAuthToken = String(saved.token);
+    } else if (!lanAuthToken && EXPECTED_FP && EXPECTED_FP !== "LOCKED") {
+      lanAuthToken = await deriveLanAuthToken(derivedFp || EXPECTED_FP);
+    }
+    await openUnlockedWorkspace();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function startLiveSyncPolling() {
+  if (liveSyncTimer) return;
+  liveSyncTimer = setInterval(() => {
+    if (document.visibilityState !== "visible") return;
+    if (!isVaultUnlocked() || isFlushingOutbox || isRefreshingBlobs || autoSaveTimer) return;
+    refreshBlobs(true);
+  }, 4000);
+}
+
+function stopLiveSyncPolling() {
+  if (liveSyncTimer) {
+    clearInterval(liveSyncTimer);
+    liveSyncTimer = null;
+  }
+}
+
 async function openUnlockedWorkspace() {
   stopWebPairPolling();
+  persistUnlockedSession();
   document.getElementById("unlockCard").classList.add("hidden");
   document.getElementById("vaultArea").classList.remove("hidden");
-  await refreshBlobs();
+  await refreshBlobs(false);
   if (decodedItems.length > 0 && !editingItemId) {
     loadItemIntoEditor(decodedItems[0], false);
   }
+  startLiveSyncPolling();
 }
 
 /* ===== Zero-Dependency Pure-JS QR Code SVG Encoder (ISO/IEC 18004, Byte, ECC-L, V1..V10) ===== */
@@ -1826,7 +1886,16 @@ window.addEventListener("DOMContentLoaded", async () => {
   setupPasteAndDropHandlers();
   const autoUnlocked = await tryAutoUnlockFromHash();
   if (!autoUnlocked) {
-    startWebPairSession();
+    const restored = await tryRestoreUnlockedSession();
+    if (!restored) {
+      startWebPairSession();
+    }
+  }
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && isVaultUnlocked() && !isRefreshingBlobs && !autoSaveTimer) {
+    refreshBlobs(true);
   }
 });
 
@@ -2008,6 +2077,7 @@ async function loadFromIndexedDbOffline() {
 
 window.addEventListener("beforeunload", () => {
   stopWebPairPolling();
+  stopLiveSyncPolling();
   if (pendingPastePreviewUrl) URL.revokeObjectURL(pendingPastePreviewUrl);
   attachmentObjectUrlCache.forEach(url => URL.revokeObjectURL(url));
   attachmentObjectUrlCache.clear();
@@ -2022,7 +2092,9 @@ function setSyncVisual(ok, text) {
   if (badge && text) badge.textContent = text;
 }
 
-async function refreshBlobs() {
+async function refreshBlobs(isBackgroundPoll) {
+  if (isRefreshingBlobs) return;
+  isRefreshingBlobs = true;
   try {
     if (!lanAuthToken && EXPECTED_FP && EXPECTED_FP !== "LOCKED") {
       lanAuthToken = await deriveLanAuthToken(EXPECTED_FP);
@@ -2030,8 +2102,9 @@ async function refreshBlobs() {
     await flushOutbox();
     const cachedBefore = lastSyncServerTime > 0 ? await idbGetAll(PWA_BLOBS_STORE) : [];
     const useDelta = lastSyncServerTime > 0 && cachedBefore.length > 0;
+    const sinceParam = Math.max(0, lastSyncServerTime - 2000);
     const url = useDelta
-      ? ("/api/v1/blobs?since=" + encodeURIComponent(String(lastSyncServerTime)))
+      ? ("/api/v1/blobs?since=" + encodeURIComponent(String(sinceParam)))
       : "/api/v1/blobs";
     const res = await fetch(url, { headers: getAuthHeaders() });
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -2044,20 +2117,27 @@ async function refreshBlobs() {
     if (serverTime > 0) {
       lastSyncServerTime = serverTime;
     }
-    const outboxEntries = await idbGetAll(PWA_OUTBOX_STORE);
-    const outboxBlobs = outboxEntries.map(e => e.blob).filter(Boolean);
-    const baseBlobs = useDelta ? mergeBlobsByUpdatedAt(cachedBefore, incomingBlobs) : incomingBlobs;
-    const effectiveBlobs = mergeBlobsByUpdatedAt(baseBlobs, outboxBlobs);
-    decodedItems = await decryptBlobsToItems(effectiveBlobs);
-    renderSidebar();
-    renderNotes();
-    if (outboxBlobs.length > 0) {
-      setSyncVisual(false, "Offline (cached)");
-    } else {
-      setSyncVisual(true, "Synced");
+    const hasChanges = !isBackgroundPoll || incomingBlobs.length > 0;
+    if (hasChanges) {
+      const outboxEntries = await idbGetAll(PWA_OUTBOX_STORE);
+      const outboxBlobs = outboxEntries.map(e => e.blob).filter(Boolean);
+      const baseBlobs = useDelta ? mergeBlobsByUpdatedAt(cachedBefore, incomingBlobs) : incomingBlobs;
+      const effectiveBlobs = mergeBlobsByUpdatedAt(baseBlobs, outboxBlobs);
+      decodedItems = await decryptBlobsToItems(effectiveBlobs);
+      renderSidebar();
+      renderNotes();
+      if (outboxBlobs.length > 0) {
+        setSyncVisual(false, "Offline (cached)");
+      } else {
+        setSyncVisual(true, "Synced");
+      }
     }
   } catch (_) {
-    await loadFromIndexedDbOffline();
+    if (!isBackgroundPoll) {
+      await loadFromIndexedDbOffline();
+    }
+  } finally {
+    isRefreshingBlobs = false;
   }
 }
 

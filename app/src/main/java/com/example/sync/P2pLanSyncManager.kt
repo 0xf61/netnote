@@ -7,6 +7,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.util.Base64
+import com.example.ai.StructuredAiPipeline
 import com.example.data.VaultRepository
 import com.example.model.DiscoveredPeer
 import com.example.model.SyncBlobDto
@@ -279,6 +280,7 @@ class P2pLanSyncManager(
     private var multicastLock: WifiManager.MulticastLock? = null
 
     private val serverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val ocrInFlightIds = ConcurrentHashMap.newKeySet<String>()
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
     private var registrationListener: NsdManager.RegistrationListener? = null
@@ -818,6 +820,7 @@ class P2pLanSyncManager(
                             lastSyncMillis = System.currentTimeMillis(),
                             statusLine = "Received $applied encrypted records from network"
                         )
+                        scheduleBackgroundOcrForRemote(targetIds = incoming.map { it.id }.toSet())
                     }
                     val resp = JSONObject().apply { put("applied", applied) }.toString()
                     writeHttpResponse(output, "200 OK", "application/json; charset=utf-8", resp, allowedOrigin)
@@ -910,6 +913,7 @@ class P2pLanSyncManager(
                         }
                         tmpFile.delete()
                     }
+                    scheduleBackgroundOcrForRemote(attachmentName = safeName)
                     val resp = JSONObject().apply {
                         put("saved", safeName)
                         put("size", bodyBytes.size)
@@ -1111,6 +1115,43 @@ class P2pLanSyncManager(
           );
         });
     """.trimIndent()
+
+    private fun scheduleBackgroundOcrForRemote(
+        targetIds: Set<String> = emptySet(),
+        attachmentName: String? = null
+    ) {
+        if (targetIds.isEmpty() && attachmentName.isNullOrBlank()) return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val allItems = repository.getAllActiveItemsSnapshot()
+                val candidates = allItems.filter { item ->
+                    if (!item.ocrText.isNullOrBlank()) return@filter false
+                    val hasImage = !item.imageFileName.isNullOrBlank() || item.content.contains("![")
+                    if (!hasImage) return@filter false
+                    val idMatch = targetIds.isNotEmpty() && item.id in targetIds
+                    val fileMatch = !attachmentName.isNullOrBlank() && (
+                        item.imageFileName == attachmentName ||
+                            item.content.contains("($attachmentName)")
+                        )
+                    idMatch || fileMatch
+                }
+                for (item in candidates) {
+                    if (!ocrInFlightIds.add(item.id)) continue
+                    try {
+                        StructuredAiPipeline.processSavedItemInBackground(
+                            context = context.applicationContext,
+                            repository = repository,
+                            sourceItem = item,
+                            existingItems = allItems,
+                            allowAutoTaskPromotion = false
+                        )
+                    } finally {
+                        ocrInFlightIds.remove(item.id)
+                    }
+                }
+            }
+        }
+    }
 
     private fun writeHttpResponse(
         out: java.io.OutputStream,
