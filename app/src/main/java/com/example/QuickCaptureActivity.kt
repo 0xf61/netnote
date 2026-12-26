@@ -17,12 +17,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -73,20 +75,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -242,6 +252,11 @@ class QuickCaptureActivity : ComponentActivity() {
             var savedAudioDuration by remember { mutableStateOf(0) }
             var captureTypeMode by remember { mutableStateOf(QuickCaptureTypeMode.AUTO) }
             var handledAutoSubmitNonce by remember { mutableStateOf(0L) }
+            var isSavingCapture by remember { mutableStateOf(false) }
+            var inlineCropLeft by remember { mutableStateOf(0f) }
+            var inlineCropTop by remember { mutableStateOf(0f) }
+            var inlineCropRight by remember { mutableStateOf(1f) }
+            var inlineCropBottom by remember { mutableStateOf(1f) }
             val voiceState by voiceManager.recordingState.collectAsStateWithLifecycle()
             val playbackState by voiceManager.playbackState.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
@@ -276,6 +291,10 @@ class QuickCaptureActivity : ComponentActivity() {
                 val p = sid?.let { id -> AssistCaptureBridge.payload.value?.takeIf { it.sessionId == id } }
                 capturedBitmap = p?.bitmap
                 capturedFileName = p?.savedFileName
+                inlineCropLeft = 0f
+                inlineCropTop = 0f
+                inlineCropRight = 1f
+                inlineCropBottom = 1f
                 screenshotErrorMessage = p?.screenshotErrorMessage
                 sourceApp = p?.sourceApp ?: SourceAppResolver.detectForegroundApp(this@QuickCaptureActivity, incoming)
                 assistScreenText = p?.assistScreenText?.takeIf { it.isNotBlank() }
@@ -532,6 +551,22 @@ class QuickCaptureActivity : ComponentActivity() {
                             initialUri = if (capturedBitmap == null) sharedImageUri else null,
                             onRequestSystemCapture = requestSystemScreenshot,
                             onSaveAnnotatedImage = { fileName, caption, ocrText, objectTags ->
+                                if (!openDirectMarkup) {
+                                    // Return to Quick Capture overlay with the edited image so the user adds a note & taps Send ONCE (no double save!)
+                                    val editedBmp = AttachmentImageHelper.loadAttachmentBitmap(this@QuickCaptureActivity, fileName)
+                                    if (editedBmp != null) {
+                                        capturedBitmap = editedBmp
+                                    }
+                                    capturedFileName = fileName
+                                    inlineCropLeft = 0f
+                                    inlineCropTop = 0f
+                                    inlineCropRight = 1f
+                                    inlineCropBottom = 1f
+                                    showAnnotator = false
+                                    return@ScreenshotAnnotatorScreen
+                                }
+                                if (isSavingCapture) return@ScreenshotAnnotatorScreen
+                                isSavingCapture = true
                                 scope.launch(Dispatchers.Default) {
                                     if (vaultReady) {
                                         val cleanOcr = ocrText.trim().ifBlank { visualAnalysis?.extractedText.orEmpty().trim() }
@@ -608,6 +643,8 @@ class QuickCaptureActivity : ComponentActivity() {
 
                     else -> {
                         val submitHandler: (String) -> Unit = { noteText ->
+                            if (!isSavingCapture) {
+                            isSavingCapture = true
                             scope.launch(Dispatchers.Default) {
                                 if (voiceState.isRecording) {
                                     val (fn, dur) = voiceManager.stopRecording()
@@ -621,15 +658,39 @@ class QuickCaptureActivity : ComponentActivity() {
                                     return@launch
                                 }
                                 val trimmedNote = noteText.trim().ifBlank { voiceState.liveTranscript.trim() }
-                                val bmpSnapshot = capturedBitmap
-                                val imgFile = capturedFileName ?: if (bmpSnapshot != null) {
+                                val rawBmp = capturedBitmap
+                                val hasInlineCrop = rawBmp != null && (
+                                    inlineCropLeft > 0.015f ||
+                                        inlineCropTop > 0.015f ||
+                                        inlineCropRight < 0.985f ||
+                                        inlineCropBottom < 0.985f
+                                    )
+                                val bmpSnapshot = if (rawBmp != null && hasInlineCrop) {
+                                    withContext(Dispatchers.Default) {
+                                        cropBitmapByFractions(
+                                            rawBmp,
+                                            inlineCropLeft,
+                                            inlineCropTop,
+                                            inlineCropRight,
+                                            inlineCropBottom
+                                        )
+                                    }
+                                } else rawBmp
+                                val imgFile = if (hasInlineCrop && bmpSnapshot != null) {
                                     withContext(Dispatchers.IO) {
                                         runCatching { AttachmentImageHelper.saveBitmap(this@QuickCaptureActivity, bmpSnapshot) }.getOrNull()
                                     }
-                                } else null
+                                } else {
+                                    capturedFileName ?: if (bmpSnapshot != null) {
+                                        withContext(Dispatchers.IO) {
+                                            runCatching { AttachmentImageHelper.saveBitmap(this@QuickCaptureActivity, bmpSnapshot) }.getOrNull()
+                                        }
+                                    } else null
+                                }
                                 val audioFile = savedAudioFile
                                 val audioDur = savedAudioDuration
                                 if (trimmedNote.isEmpty() && imgFile == null && audioFile == null && assistScreenText.isBlank()) {
+                                    isSavingCapture = false
                                     return@launch
                                 }
 
@@ -736,6 +797,7 @@ class QuickCaptureActivity : ComponentActivity() {
                                 )
                                 withContext(Dispatchers.Main) { finish() }
                             }
+                            }
                         }
                         activeSubmitCapture = submitHandler
 
@@ -751,6 +813,22 @@ class QuickCaptureActivity : ComponentActivity() {
                         EssentialSpaceCaptureOverlay(
                             vaultReady = vaultReady,
                             capturedBitmap = capturedBitmap,
+                            cropLeft = inlineCropLeft,
+                            cropTop = inlineCropTop,
+                            cropRight = inlineCropRight,
+                            cropBottom = inlineCropBottom,
+                            onCropChanged = { l, t, r, b ->
+                                inlineCropLeft = l
+                                inlineCropTop = t
+                                inlineCropRight = r
+                                inlineCropBottom = b
+                            },
+                            onResetCrop = {
+                                inlineCropLeft = 0f
+                                inlineCropTop = 0f
+                                inlineCropRight = 1f
+                                inlineCropBottom = 1f
+                            },
                             screenshotErrorMessage = screenshotErrorMessage,
                             sourceApp = sourceApp,
                             isAnalyzingImage = isAnalyzingImage,
@@ -895,10 +973,30 @@ class QuickCaptureActivity : ComponentActivity() {
  * - Subtle live AI insight chip underneath when structured data (bills/dates/events) is detected
  * - Clean single-row bottom pill bar: [Mic]  [Not ekle...]  [Send Arrow]
  */
+private fun cropBitmapByFractions(
+    source: Bitmap,
+    leftF: Float,
+    topF: Float,
+    rightF: Float,
+    bottomF: Float
+): Bitmap {
+    val l = (leftF.coerceIn(0f, 0.95f) * source.width).roundToInt().coerceIn(0, source.width - 2)
+    val t = (topF.coerceIn(0f, 0.95f) * source.height).roundToInt().coerceIn(0, source.height - 2)
+    val r = (rightF.coerceIn(leftF + 0.05f, 1f) * source.width).roundToInt().coerceIn(l + 1, source.width)
+    val b = (bottomF.coerceIn(topF + 0.05f, 1f) * source.height).roundToInt().coerceIn(t + 1, source.height)
+    return Bitmap.createBitmap(source, l, t, r - l, b - t)
+}
+
 @Composable
 private fun EssentialSpaceCaptureOverlay(
     vaultReady: Boolean,
     capturedBitmap: Bitmap?,
+    cropLeft: Float,
+    cropTop: Float,
+    cropRight: Float,
+    cropBottom: Float,
+    onCropChanged: (Float, Float, Float, Float) -> Unit,
+    onResetCrop: () -> Unit,
     screenshotErrorMessage: String?,
     sourceApp: SourceAppInfo?,
     isAnalyzingImage: Boolean,
@@ -1066,6 +1164,12 @@ private fun EssentialSpaceCaptureOverlay(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (capturedBitmap != null) {
+                        val isCropped = cropLeft > 0.015f || cropTop > 0.015f || cropRight < 0.985f || cropBottom < 0.985f
+                        var previewBoxSize by remember { mutableStateOf(IntSize.Zero) }
+                        val latestCropL by rememberUpdatedState(cropLeft)
+                        val latestCropT by rememberUpdatedState(cropTop)
+                        val latestCropR by rememberUpdatedState(cropRight)
+                        val latestCropB by rememberUpdatedState(cropBottom)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1077,6 +1181,7 @@ private fun EssentialSpaceCaptureOverlay(
                                     brush = accentBorderBrush,
                                     shape = RoundedCornerShape(26.dp)
                                 )
+                                .onSizeChanged { previewBoxSize = it }
                                 .testTag("quick_capture_screenshot_card")
                         ) {
                             Image(
@@ -1087,6 +1192,99 @@ private fun EssentialSpaceCaptureOverlay(
                                     .fillMaxWidth()
                                     .heightIn(min = 240.dp, max = 460.dp)
                             )
+
+                            // Inline edge/corner crop overlay — drag any edge or corner directly!
+                            Canvas(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .pointerInput(capturedBitmap, previewBoxSize) {
+                                        var activeEdge: String? = null
+                                        detectDragGestures(
+                                            onDragStart = { start ->
+                                                val vw = previewBoxSize.width.toFloat().coerceAtLeast(1f)
+                                                val vh = previewBoxSize.height.toFloat().coerceAtLeast(1f)
+                                                val scale = min(vw / capturedBitmap.width, vh / capturedBitmap.height)
+                                                val dw = capturedBitmap.width * scale
+                                                val dh = capturedBitmap.height * scale
+                                                val ox = (vw - dw) / 2f
+                                                val oy = (vh - dh) / 2f
+                                                val cl = ox + latestCropL * dw
+                                                val ct = oy + latestCropT * dh
+                                                val cr = ox + latestCropR * dw
+                                                val cb = oy + latestCropB * dh
+                                                val th = 56f
+                                                val nearL = abs(start.x - cl) < th
+                                                val nearR = abs(start.x - cr) < th
+                                                val nearT = abs(start.y - ct) < th
+                                                val nearB = abs(start.y - cb) < th
+                                                activeEdge = buildString {
+                                                    if (nearT) append('T')
+                                                    else if (nearB) append('B')
+                                                    if (nearL) append('L')
+                                                    else if (nearR) append('R')
+                                                }.ifEmpty { null }
+                                            },
+                                            onDragEnd = { activeEdge = null },
+                                            onDragCancel = { activeEdge = null },
+                                            onDrag = { change, dragAmount ->
+                                                val edge = activeEdge ?: return@detectDragGestures
+                                                val vw = previewBoxSize.width.toFloat().coerceAtLeast(1f)
+                                                val vh = previewBoxSize.height.toFloat().coerceAtLeast(1f)
+                                                val scale = min(vw / capturedBitmap.width, vh / capturedBitmap.height)
+                                                val dw = (capturedBitmap.width * scale).coerceAtLeast(1f)
+                                                val dh = (capturedBitmap.height * scale).coerceAtLeast(1f)
+                                                var nl = latestCropL
+                                                var nt = latestCropT
+                                                var nr = latestCropR
+                                                var nb = latestCropB
+                                                val minSpan = 0.12f
+                                                if ('L' in edge) nl = (nl + dragAmount.x / dw).coerceIn(0f, nr - minSpan)
+                                                if ('R' in edge) nr = (nr + dragAmount.x / dw).coerceIn(nl + minSpan, 1f)
+                                                if ('T' in edge) nt = (nt + dragAmount.y / dh).coerceIn(0f, nb - minSpan)
+                                                if ('B' in edge) nb = (nb + dragAmount.y / dh).coerceIn(nt + minSpan, 1f)
+                                                change.consume()
+                                                onCropChanged(nl, nt, nr, nb)
+                                            }
+                                        )
+                                    }
+                            ) {
+                                val vw = size.width
+                                val vh = size.height
+                                val scale = min(vw / capturedBitmap.width, vh / capturedBitmap.height)
+                                val dw = capturedBitmap.width * scale
+                                val dh = capturedBitmap.height * scale
+                                val ox = (vw - dw) / 2f
+                                val oy = (vh - dh) / 2f
+                                val cl = ox + cropLeft * dw
+                                val ct = oy + cropTop * dh
+                                val cr = ox + cropRight * dw
+                                val cb = oy + cropBottom * dh
+
+                                if (isCropped) {
+                                    val scrim = Color.Black.copy(alpha = 0.56f)
+                                    if (ct > oy) drawRect(scrim, Offset(ox, oy), Size(dw, ct - oy))
+                                    if (cb < oy + dh) drawRect(scrim, Offset(ox, cb), Size(dw, oy + dh - cb))
+                                    if (cl > ox) drawRect(scrim, Offset(ox, ct), Size(cl - ox, cb - ct))
+                                    if (cr < ox + dw) drawRect(scrim, Offset(cr, ct), Size(ox + dw - cr, cb - ct))
+                                    drawRect(
+                                        color = EssentialAccentGold,
+                                        topLeft = Offset(cl, ct),
+                                        size = Size(cr - cl, cb - ct),
+                                        style = Stroke(width = 3f)
+                                    )
+                                }
+                                // Crisp corner handles so users immediately see they can drag edges
+                                val hLen = 28f
+                                val stroke = 6f
+                                drawLine(EssentialAccentGold, Offset(cl, ct), Offset(cl + hLen, ct), stroke)
+                                drawLine(EssentialAccentGold, Offset(cl, ct), Offset(cl, ct + hLen), stroke)
+                                drawLine(EssentialAccentGold, Offset(cr, ct), Offset(cr - hLen, ct), stroke)
+                                drawLine(EssentialAccentGold, Offset(cr, ct), Offset(cr, ct + hLen), stroke)
+                                drawLine(EssentialAccentGold, Offset(cl, cb), Offset(cl + hLen, cb), stroke)
+                                drawLine(EssentialAccentGold, Offset(cl, cb), Offset(cl, cb - hLen), stroke)
+                                drawLine(EssentialAccentGold, Offset(cr, cb), Offset(cr - hLen, cb), stroke)
+                                drawLine(EssentialAccentGold, Offset(cr, cb), Offset(cr, cb - hLen), stroke)
+                            }
 
                             if (sourceApp != null) {
                                 Surface(
@@ -1120,32 +1318,51 @@ private fun EssentialSpaceCaptureOverlay(
                                 }
                             }
 
-                            Surface(
-                                onClick = onOpenMarkupEditor,
+                            Row(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(12.dp),
-                                shape = CircleShape,
-                                color = Color.Black.copy(alpha = 0.72f)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                if (isCropped) {
+                                    Surface(
+                                        onClick = onResetCrop,
+                                        shape = CircleShape,
+                                        color = Color.Black.copy(alpha = 0.78f)
+                                    ) {
+                                        Text(
+                                            text = "Sıfırla",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = EssentialAccentGold,
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = onOpenMarkupEditor,
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.72f)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Crop,
-                                        contentDescription = "Kırp ve Düzenle",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "Kırp",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Color.White
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Crop,
+                                            contentDescription = "Çiz / Düzenle",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "Çiz",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color.White
+                                        )
+                                    }
                                 }
                             }
                         }
