@@ -312,20 +312,16 @@ class VaultCryptoManager {
     // --- Android Keystore Sealing for Device-Local Persistence ---
 
     fun sealPhraseForDeviceStorage(phrase: String): String {
-        return try {
-            val keystoreKey = getOrCreateDeviceKeystoreKey()
-            val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
-            cipher.init(Cipher.ENCRYPT_MODE, keystoreKey)
-            val iv = cipher.iv
-            val encrypted = cipher.doFinal(phrase.toByteArray(Charsets.UTF_8))
-            val combined = ByteArray(1 + iv.size + encrypted.size)
-            combined[0] = iv.size.toByte()
-            System.arraycopy(iv, 0, combined, 1, iv.size)
-            System.arraycopy(encrypted, 0, combined, 1 + iv.size, encrypted.size)
-            "KS1:" + Base64.encodeToString(combined, Base64.NO_WRAP)
-        } catch (_: Exception) {
-            "RAW:" + Base64.encodeToString(phrase.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        }
+        val keystoreKey = getOrCreateDeviceKeystoreKey()
+        val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, keystoreKey)
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(phrase.toByteArray(Charsets.UTF_8))
+        val combined = ByteArray(1 + iv.size + encrypted.size)
+        combined[0] = iv.size.toByte()
+        System.arraycopy(iv, 0, combined, 1, iv.size)
+        System.arraycopy(encrypted, 0, combined, 1 + iv.size, encrypted.size)
+        return "KS1:" + Base64.encodeToString(combined, Base64.NO_WRAP)
     }
 
     fun unsealPhraseFromDeviceStorage(sealedValue: String): String? {

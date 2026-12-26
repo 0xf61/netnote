@@ -582,6 +582,9 @@ class VaultRepository(
         for (blob in remoteBlobs) {
             val decrypted = decryptForSpace(blob.spaceId, blob.encryptedPayload) ?: continue
             val parsed = VaultItem.fromPayloadJson(decrypted) ?: continue
+            if (parsed.id != blob.id || parsed.spaceId != blob.spaceId || parsed.updatedAt != blob.updatedAt) {
+                continue
+            }
             val local = dao.getById(blob.id)
             if (local == null || blob.updatedAt > local.updatedAt || blob.keyVersion > local.keyVersion) {
                 toSave.add(

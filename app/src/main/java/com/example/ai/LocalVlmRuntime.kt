@@ -52,6 +52,7 @@ object LocalVlmRuntime {
 
     private val trLocale = Locale.forLanguageTag("tr")
     private val engineMutex = Mutex()
+    private val releaseLock = Any()
 
     @Volatile
     private var cachedInference: LlmInference? = null
@@ -60,6 +61,12 @@ object LocalVlmRuntime {
     private var cachedModelPath: String? = null
 
     fun release() {
+        synchronized(releaseLock) {
+            releaseInternal()
+        }
+    }
+
+    private fun releaseInternal() {
         runCatching {
             cachedInference?.close()
         }
@@ -141,7 +148,7 @@ object LocalVlmRuntime {
         if (cachedInference != null && cachedModelPath == modelPath) {
             return cachedInference
         }
-        release()
+        releaseInternal()
 
         // Try GPU first for fast multimodal vision encoding, then fall back to CPU automatically
         val backends = listOf(LlmInference.Backend.GPU, LlmInference.Backend.CPU)
@@ -149,7 +156,7 @@ object LocalVlmRuntime {
             try {
                 val options = LlmInference.LlmInferenceOptions.builder()
                     .setModelPath(modelPath)
-                    .setMaxTokens(1024)
+                    .setMaxTokens(2048)
                     .setMaxNumImages(1)
                     .setPreferredBackend(backend)
                     .build()
@@ -187,7 +194,7 @@ object LocalVlmRuntime {
     }
 
     private fun buildStructuredVisionPrompt(ocrText: String, userNote: String): String {
-        val clippedOcr = ocrText.trim().take(1200)
+        val clippedOcr = ocrText.trim().take(700)
         val clippedNote = userNote.trim().take(300)
         return buildString {
             appendLine("Sen Türkçe bilen, tamamen cihaz içi çalışan bir görsel analiz asistanısın.")
