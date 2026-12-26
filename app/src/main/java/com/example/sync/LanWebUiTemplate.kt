@@ -206,37 +206,73 @@ object LanWebUiTemplate {
     gap: 10px;
   }
 
-  /* ===== Workspace (Simple Notesnook 3-Pane) ===== */
+  /* ===== Workspace (Compact Top-Bar + Notes List + Markdown Editor + Headings Outline) ===== */
   .app {
     display: flex;
+    flex-direction: column;
     height: 100vh;
     width: 100vw;
     overflow: hidden;
   }
 
-  /* Left Sidebar */
-  .sidebar {
-    width: 215px;
+  /* Compact Top Nav Bar */
+  .topbar {
+    height: 44px;
+    padding: 0 12px;
     background: var(--sidebar);
-    border-right: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    padding: 14px 10px;
-    flex-shrink: 0;
-  }
-  .side-top {
+    border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 4px 8px 14px;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .topbar-brand {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 700;
+    font-size: 13.5px;
+    letter-spacing: -0.2px;
+    color: var(--ink);
+    flex-shrink: 0;
+    padding-right: 6px;
+    border-right: 1px solid var(--border);
+  }
+  .topbar-nav {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+  .topbar-tags {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    padding: 0 4px;
+    scrollbar-width: none;
+  }
+  .topbar-tags::-webkit-scrollbar { display: none; }
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .topbar-alias {
+    font-size: 11px;
+    color: var(--dim);
+    padding: 0 4px;
   }
   .icon-btn {
     background: transparent;
     border: none;
     color: var(--muted);
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -247,60 +283,39 @@ object LanWebUiTemplate {
   .icon-btn.active { color: var(--accent); background: rgba(255, 102, 17, 0.12); }
   .icon-btn.danger:hover { color: var(--danger); background: rgba(229, 72, 77, 0.12); }
 
-  .nav-list { display: flex; flex-direction: column; gap: 2px; }
   .nav-item {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 8px 10px;
-    border-radius: 10px;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 8px;
     color: var(--muted);
-    font-size: 13.5px;
+    font-size: 12.5px;
     font-weight: 500;
     cursor: pointer;
     border: none;
     background: transparent;
-    width: 100%;
-    text-align: left;
+    white-space: nowrap;
     transition: background 0.12s, color 0.12s;
   }
   .nav-item:hover { background: var(--hover); color: var(--ink); }
   .nav-item.active { background: var(--active); color: var(--ink); }
-  .nav-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
-  .nav-left span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .nav-count { font-size: 11.5px; color: var(--dim); }
+  .nav-left { display: inline-flex; align-items: center; gap: 5px; }
+  .nav-count { font-size: 11px; color: var(--dim); }
+  .tag-nav { padding: 4px 9px; font-size: 11.5px; border-radius: 999px; }
+  .tag-nav.active { color: var(--lilac); background: rgba(223, 122, 230, 0.12); }
 
-  .side-section {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--dim);
-    padding: 16px 10px 6px;
-    letter-spacing: 0.4px;
-    text-transform: uppercase;
-  }
-  .tags-scroll {
+  /* Main Body Row under Top Bar */
+  .workspace-body {
     flex: 1;
-    overflow-y: auto;
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .tag-nav.active { color: var(--lilac); background: rgba(223, 122, 230, 0.1); }
-  .side-foot {
-    padding-top: 10px;
-    border-top: 1px solid var(--border);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-left: 8px;
-    padding-right: 4px;
-    font-size: 12px;
-    color: var(--dim);
+    min-height: 0;
+    overflow: hidden;
   }
 
-  /* Middle Note List */
+  /* Compact Left Note List */
   .list-pane {
-    width: 295px;
+    width: 240px;
     background: var(--list);
     border-right: 1px solid var(--border);
     display: flex;
@@ -308,10 +323,10 @@ object LanWebUiTemplate {
     flex-shrink: 0;
   }
   .list-head {
-    padding: 12px 12px 10px;
+    padding: 8px 9px;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     border-bottom: 1px solid var(--border);
   }
   .search-box {
@@ -319,21 +334,22 @@ object LanWebUiTemplate {
     background: var(--surface);
     color: var(--ink);
     border: none;
-    border-radius: 10px;
-    padding: 8px 11px;
+    border-radius: 8px;
+    padding: 6px 9px;
     font-family: inherit;
-    font-size: 13px;
+    font-size: 12.5px;
     outline: none;
+    min-width: 0;
   }
   .search-box::placeholder { color: var(--dim); }
   .btn-new {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
+    width: 29px;
+    height: 29px;
+    border-radius: 8px;
     background: var(--accent);
     color: #fff;
     border: none;
-    font-size: 20px;
+    font-size: 18px;
     line-height: 1;
     cursor: pointer;
     display: inline-flex;
@@ -345,19 +361,19 @@ object LanWebUiTemplate {
   .notes-scroll {
     flex: 1;
     overflow-y: auto;
-    padding: 8px;
+    padding: 6px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
   }
   .note-row {
-    padding: 11px 12px;
-    border-radius: 12px;
+    padding: 7px 9px;
+    border-radius: 9px;
     cursor: pointer;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    border-left: 2.5px solid transparent;
+    gap: 2px;
+    border-left: 2px solid transparent;
     transition: background 0.12s;
   }
   .note-row:hover { background: var(--hover); }
@@ -366,7 +382,7 @@ object LanWebUiTemplate {
     border-left-color: var(--accent);
   }
   .note-row-title {
-    font-size: 13.5px;
+    font-size: 12.5px;
     font-weight: 600;
     color: var(--ink);
     white-space: nowrap;
@@ -375,21 +391,22 @@ object LanWebUiTemplate {
   }
   .note-row-title.done { text-decoration: line-through; color: var(--muted); }
   .note-row-preview {
-    font-size: 12.5px;
+    font-size: 11.5px;
     color: var(--muted);
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
+    white-space: nowrap;
     overflow: hidden;
-    line-height: 1.4;
+    text-overflow: ellipsis;
+    line-height: 1.3;
   }
   .note-row-meta {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 11px;
+    gap: 6px;
+    font-size: 10.5px;
     color: var(--dim);
-    margin-top: 2px;
+    margin-top: 1px;
+    overflow: hidden;
+    white-space: nowrap;
   }
   .note-row-tag { color: var(--lilac); }
   .empty-list {
@@ -654,9 +671,113 @@ object LanWebUiTemplate {
 
   .mobile-only { display: none; }
 
+  /* Compact Markdown Mode Toggle & Preview */
+  .mode-toggle {
+    display: inline-flex;
+    background: var(--surface);
+    border-radius: 999px;
+    padding: 2px;
+    gap: 2px;
+    margin-left: 4px;
+  }
+  .mode-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+  }
+  .mode-btn.active { background: var(--active); color: var(--ink); }
+  .md-preview {
+    font-size: 14.5px;
+    line-height: 1.65;
+    color: var(--ink);
+    padding: 4px 0 32px;
+  }
+  .md-preview h1 { font-size: 22px; font-weight: 700; margin: 16px 0 6px; letter-spacing: -0.3px; }
+  .md-preview h2 { font-size: 18px; font-weight: 650; margin: 14px 0 5px; letter-spacing: -0.2px; }
+  .md-preview h3 { font-size: 15px; font-weight: 600; margin: 12px 0 4px; color: var(--ink); }
+  .md-preview p { margin: 5px 0; }
+  .md-preview ul { margin: 4px 0 6px 18px; padding: 0; }
+  .md-preview li { margin: 2px 0; }
+  .md-preview code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12.5px;
+    background: var(--surface);
+    padding: 1px 5px;
+    border-radius: 5px;
+    color: var(--lilac);
+  }
+  .md-preview blockquote {
+    border-left: 2.5px solid var(--accent);
+    margin: 6px 0;
+    padding: 2px 10px;
+    color: var(--muted);
+  }
+  .md-preview a { color: var(--accent); text-decoration: none; }
+  .md-preview a:hover { text-decoration: underline; }
+  .md-check-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 3px 0;
+    cursor: pointer;
+  }
+  .md-check-row input { margin-top: 4px; accent-color: var(--accent); cursor: pointer; }
+  .md-check-row.done span { text-decoration: line-through; color: var(--muted); }
+  .md-empty { color: var(--dim); font-style: italic; font-size: 13.5px; }
+
+  /* Right-Side Headings Outline Sidebar */
+  .outline-pane {
+    width: 175px;
+    background: var(--sidebar);
+    border-left: 1px solid var(--border);
+    padding: 12px 10px;
+    overflow-y: auto;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .outline-title {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    color: var(--dim);
+    padding: 0 6px 4px;
+  }
+  .outline-item {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 12px;
+    text-align: left;
+    padding: 4px 6px;
+    border-radius: 7px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background 0.12s, color 0.12s;
+  }
+  .outline-item:hover { background: var(--hover); color: var(--ink); }
+  .outline-item.lvl-1 { font-weight: 600; color: var(--ink); }
+  .outline-item.lvl-2 { padding-left: 14px; }
+  .outline-item.lvl-3 { padding-left: 22px; font-size: 11.5px; color: var(--dim); }
+
+  @media (max-width: 1040px) {
+    .outline-pane { display: none; }
+  }
   @media (max-width: 860px) {
-    .sidebar { display: none; }
-    .list-pane { width: 250px; }
+    .topbar-alias { display: none; }
+    .list-pane { width: 215px; }
   }
   @media (max-width: 640px) {
     .mobile-only { display: inline-flex; }
@@ -695,49 +816,35 @@ object LanWebUiTemplate {
 </div>
 
 <div class="app hidden" id="vaultArea">
-  <aside class="sidebar">
-    <div class="side-top">
-      <div class="brand"><span class="dot ok" id="statusDot"></span>NetNot</div>
-      <button class="icon-btn" title="Refresh" onclick="refreshBlobs()">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-      </button>
-    </div>
+  <header class="topbar">
+    <div class="topbar-brand"><span class="dot ok" id="statusDot"></span>NetNot</div>
 
-    <div class="nav-list">
+    <div class="topbar-nav">
       <button class="nav-item active" id="nav-all" onclick="setFilter('ALL', null)">
-        <span class="nav-left">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-          <span>Notes</span>
-        </span>
-        <span class="nav-count" id="countAll">0</span>
+        <span>Notes</span><span class="nav-count" id="countAll">0</span>
       </button>
       <button class="nav-item" id="nav-pinned" onclick="setFilter('PINNED', null)">
-        <span class="nav-left">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
-          <span>Pinned</span>
-        </span>
-        <span class="nav-count" id="countPinned">0</span>
+        <span>Pinned</span><span class="nav-count" id="countPinned">0</span>
       </button>
       <button class="nav-item" id="nav-tasks" onclick="setFilter('TASK', null)">
-        <span class="nav-left">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-          <span>Tasks</span>
-        </span>
-        <span class="nav-count" id="countTasks">0</span>
+        <span>Tasks</span><span class="nav-count" id="countTasks">0</span>
       </button>
     </div>
 
-    <div class="side-section">Tags</div>
-    <div class="tags-scroll" id="sidebarTags"></div>
+    <div class="topbar-tags" id="sidebarTags"></div>
 
-    <div class="side-foot">
-      <span>$safeAlias</span>
-      <button class="icon-btn" title="Lock" onclick="location.reload()">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+    <div class="topbar-right">
+      <span class="topbar-alias">$safeAlias</span>
+      <button class="icon-btn" title="Refresh" onclick="refreshBlobs(false)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+      </button>
+      <button class="icon-btn" title="Lock" onclick="try{sessionStorage.removeItem(getSessionStorageKey());}catch(_){}location.reload()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
       </button>
     </div>
-  </aside>
+  </header>
 
+  <div class="workspace-body">
   <section class="list-pane">
     <div class="list-head">
       <input type="text" class="search-box" id="searchInput" placeholder="Search..." oninput="renderNotes()">
@@ -759,6 +866,10 @@ object LanWebUiTemplate {
         <button class="icon-btn danger hidden" id="deleteBtn" title="Delete" onclick="deleteEditingItem()">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
         </button>
+        <div class="mode-toggle">
+          <button class="mode-btn active" id="modeEditBtn" type="button" onclick="setEditorMode('edit')">Edit</button>
+          <button class="mode-btn" id="modePreviewBtn" type="button" onclick="setEditorMode('preview')">Preview</button>
+        </div>
       </div>
       <div class="save-pill">
         <span class="dot ok" id="saveDot"></span>
@@ -766,7 +877,7 @@ object LanWebUiTemplate {
       </div>
     </div>
 
-    <div class="editor-scroll">
+    <div class="editor-scroll" id="editorScroll">
       <div class="editor-inner">
         <div class="paste-composer hidden" id="pasteComposer">
           <img class="paste-thumb" id="pasteThumb" alt="Preview">
@@ -786,10 +897,17 @@ object LanWebUiTemplate {
           <input type="text" class="tag-add-input" id="tagAddInput" placeholder="+ Tag" onkeydown="onTagInputKey(event)">
         </div>
         <div class="attachments-strip hidden" id="editorAttachments"></div>
-        <textarea class="body-input" id="newContent" placeholder="Start writing... (Cmd+V / Ctrl+V or drag &amp; drop for screenshots)" oninput="scheduleAutoSave()"></textarea>
+        <textarea class="body-input" id="newContent" placeholder="Start writing... (Markdown # headings, **bold**, - lists)" oninput="onContentInput()"></textarea>
+        <div class="md-preview hidden" id="mdPreview"></div>
       </div>
     </div>
   </main>
+
+  <aside class="outline-pane hidden" id="outlinePane">
+    <div class="outline-title">Headings</div>
+    <div id="outlineList"></div>
+  </aside>
+  </div>
 </div>
 
 <div class="drop-overlay hidden" id="dropOverlay">
@@ -823,6 +941,7 @@ let editorPinned = false;
 let editorTags = [];
 let activeFilter = "ALL";
 let activeTag = null;
+let editorMode = "edit";
 let autoSaveTimer = null;
 let pendingPasteFile = null;
 let pendingPastePreviewUrl = null;
@@ -2303,6 +2422,164 @@ function onTagInputKey(ev) {
   }
 }
 
+function escapeHtml(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatInlineMarkdown(line) {
+  let out = escapeHtml(line);
+  out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
+  out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  out = out.replace(/(^|\s)\*([^*]+)\*(?=\s|$|[.,!?;:])/g, "$1<em>$2</em>");
+  out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  return out;
+}
+
+function extractHeadings(raw) {
+  const lines = String(raw || "").split(/\r?\n/);
+  const list = [];
+  lines.forEach((line, idx) => {
+    const m = line.match(/^(#{1,3})\s+(.+?)\s*$/);
+    if (m) {
+      list.push({ level: m[1].length, text: m[2].trim(), lineIndex: idx, id: "hd-" + list.length });
+    }
+  });
+  return list;
+}
+
+function renderOutline(raw) {
+  const pane = document.getElementById("outlinePane");
+  const listEl = document.getElementById("outlineList");
+  if (!pane || !listEl) return;
+  const headings = extractHeadings(raw);
+  if (headings.length === 0) {
+    pane.classList.add("hidden");
+    listEl.innerHTML = "";
+    return;
+  }
+  pane.classList.remove("hidden");
+  listEl.innerHTML = "";
+  headings.forEach(h => {
+    const btn = document.createElement("button");
+    btn.className = "outline-item lvl-" + h.level;
+    btn.textContent = h.text;
+    btn.title = h.text;
+    btn.onclick = () => {
+      if (editorMode === "edit") {
+        setEditorMode("preview");
+      }
+      setTimeout(() => {
+        const target = document.getElementById(h.id);
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 20);
+    };
+    listEl.appendChild(btn);
+  });
+}
+
+function toggleMarkdownCheckbox(lineIdx) {
+  const ta = document.getElementById("newContent");
+  const lines = ta.value.split(/\r?\n/);
+  if (lineIdx < 0 || lineIdx >= lines.length) return;
+  if (/^-\s+\[\s\]/.test(lines[lineIdx])) {
+    lines[lineIdx] = lines[lineIdx].replace(/^-\s+\[\s\]/, "- [x]");
+  } else if (/^-\s+\[[xX]\]/.test(lines[lineIdx])) {
+    lines[lineIdx] = lines[lineIdx].replace(/^-\s+\[[xX]\]/, "- [ ]");
+  }
+  ta.value = lines.join("\n");
+  renderMarkdownPreview(ta.value);
+  scheduleAutoSave();
+}
+
+function renderMarkdownPreview(raw) {
+  const box = document.getElementById("mdPreview");
+  if (!box) return;
+  const lines = String(raw || "").split(/\r?\n/);
+  const parts = [];
+  let inList = false;
+  let hdCount = 0;
+
+  const closeList = () => {
+    if (inList) { parts.push("</ul>"); inList = false; }
+  };
+
+  lines.forEach((line, idx) => {
+    const trimmed = line.trim();
+    if (/^!\[[^\]]*\]\([^)]*\)$/.test(trimmed)) {
+      return;
+    }
+    if (!trimmed) {
+      closeList();
+      return;
+    }
+    const hm = line.match(/^(#{1,3})\s+(.+?)\s*$/);
+    if (hm) {
+      closeList();
+      const lvl = hm[1].length;
+      const id = "hd-" + (hdCount++);
+      parts.push("<h" + lvl + ' id="' + id + '">' + formatInlineMarkdown(hm[2]) + "</h" + lvl + ">");
+      return;
+    }
+    const cb = line.match(/^-\s+\[([ xX])\]\s+(.*)$/);
+    if (cb) {
+      closeList();
+      const checked = cb[1].toLowerCase() === "x";
+      parts.push(
+        '<label class="md-check-row' + (checked ? " done" : "") + '">' +
+        '<input type="checkbox"' + (checked ? " checked" : "") + ' onchange="toggleMarkdownCheckbox(' + idx + ')">' +
+        "<span>" + formatInlineMarkdown(cb[2]) + "</span></label>"
+      );
+      return;
+    }
+    const bm = line.match(/^[-*]\s+(.*)$/);
+    if (bm) {
+      if (!inList) { parts.push("<ul>"); inList = true; }
+      parts.push("<li>" + formatInlineMarkdown(bm[1]) + "</li>");
+      return;
+    }
+    const bq = line.match(/^>\s?(.*)$/);
+    if (bq) {
+      closeList();
+      parts.push("<blockquote>" + formatInlineMarkdown(bq[1]) + "</blockquote>");
+      return;
+    }
+    closeList();
+    parts.push("<p>" + formatInlineMarkdown(line) + "</p>");
+  });
+  closeList();
+  box.innerHTML = parts.length > 0 ? parts.join("") : '<div class="md-empty">Empty note</div>';
+}
+
+function setEditorMode(mode) {
+  editorMode = mode === "preview" ? "preview" : "edit";
+  const ta = document.getElementById("newContent");
+  const pv = document.getElementById("mdPreview");
+  const editBtn = document.getElementById("modeEditBtn");
+  const prevBtn = document.getElementById("modePreviewBtn");
+  if (editorMode === "preview") {
+    renderMarkdownPreview(ta.value);
+    ta.classList.add("hidden");
+    pv.classList.remove("hidden");
+    editBtn.classList.remove("active");
+    prevBtn.classList.add("active");
+  } else {
+    pv.classList.add("hidden");
+    ta.classList.remove("hidden");
+    editBtn.classList.add("active");
+    prevBtn.classList.remove("active");
+  }
+}
+
+function onContentInput() {
+  const val = document.getElementById("newContent").value;
+  renderOutline(val);
+  scheduleAutoSave();
+}
+
 function loadItemIntoEditor(item, openMobile) {
   if (autoSaveTimer) clearTimeout(autoSaveTimer);
   editingItemId = item.id;
@@ -2313,6 +2590,10 @@ function loadItemIntoEditor(item, openMobile) {
   document.getElementById("newContent").value = item.content || "";
   updateEditorControls();
   renderEditorAttachments(item);
+  renderOutline(item.content || "");
+  if (editorMode === "preview") {
+    renderMarkdownPreview(item.content || "");
+  }
   renderNotes();
   setSyncVisual(true, "Saved");
   if (openMobile) document.getElementById("vaultArea").classList.add("mobile-editing");
@@ -2328,6 +2609,8 @@ function createNewNote() {
   document.getElementById("newContent").value = "";
   updateEditorControls();
   renderEditorAttachments(null);
+  renderOutline("");
+  setEditorMode("edit");
   renderNotes();
   setSyncVisual(true, "New note");
   document.getElementById("vaultArea").classList.add("mobile-editing");
