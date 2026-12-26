@@ -297,10 +297,18 @@ fun NoteEditorScreen(
             addAll(parseMarkdownToBlocks(item.content, item.imageFileName, dedupeTitle = item.title))
         }
     }
+    var removedImageFile by remember(item.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(item.id, item.imageFileName) {
         val img = item.imageFileName
-        if (!img.isNullOrBlank() && blocks.none { it.kind == BlockKind.IMAGE && it.text == img }) {
-            blocks.add(0, EditorBlock(kind = BlockKind.IMAGE, text = img))
+        if (!img.isNullOrBlank() && img != removedImageFile) {
+            val existingIdx = blocks.indexOfFirst { it.kind == BlockKind.IMAGE }
+            if (existingIdx >= 0) {
+                if (blocks[existingIdx].text != img) {
+                    blocks[existingIdx] = blocks[existingIdx].copy(text = img)
+                }
+            } else {
+                blocks.add(0, EditorBlock(kind = BlockKind.IMAGE, text = img))
+            }
         }
     }
     var focusedBlockIndex by remember(item.id) { mutableIntStateOf(0) }
@@ -368,7 +376,7 @@ fun NoteEditorScreen(
     fun currentMarkdown(): String = serializeBlocksToMarkdown(blocks)
 
     fun firstInlineImage(): String? =
-        blocks.firstOrNull { it.kind == BlockKind.IMAGE && it.text.isNotBlank() }?.text ?: item.imageFileName
+        blocks.firstOrNull { it.kind == BlockKind.IMAGE && it.text.isNotBlank() }?.text
 
     fun toggleNoteTaskMode() {
         if (isTaskTagged) {
@@ -1373,8 +1381,11 @@ fun NoteEditorScreen(
                                             onOpenScreenshotAnnotator(block.text)
                                         },
                                         onRemoveImage = {
+                                            removedImageFile = block.text
                                             blocks.removeAt(index)
                                             if (blocks.isEmpty()) blocks.add(EditorBlock())
+                                            val updated = currentDraft()
+                                            onSave(updated, false)
                                         }
                                     )
                                 } else {

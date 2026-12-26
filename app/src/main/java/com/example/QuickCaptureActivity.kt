@@ -253,6 +253,7 @@ class QuickCaptureActivity : ComponentActivity() {
             var captureTypeMode by remember { mutableStateOf(QuickCaptureTypeMode.AUTO) }
             var handledAutoSubmitNonce by remember { mutableStateOf(0L) }
             var isSavingCapture by remember { mutableStateOf(false) }
+            var includeScreenshot by remember { mutableStateOf(false) }
             var inlineCropLeft by remember { mutableStateOf(0f) }
             var inlineCropTop by remember { mutableStateOf(0f) }
             var inlineCropRight by remember { mutableStateOf(1f) }
@@ -291,6 +292,7 @@ class QuickCaptureActivity : ComponentActivity() {
                 val p = sid?.let { id -> AssistCaptureBridge.payload.value?.takeIf { it.sessionId == id } }
                 capturedBitmap = p?.bitmap
                 capturedFileName = p?.savedFileName
+                includeScreenshot = false
                 inlineCropLeft = 0f
                 inlineCropTop = 0f
                 inlineCropRight = 1f
@@ -558,6 +560,7 @@ class QuickCaptureActivity : ComponentActivity() {
                                         capturedBitmap = editedBmp
                                     }
                                     capturedFileName = fileName
+                                    includeScreenshot = true
                                     inlineCropLeft = 0f
                                     inlineCropTop = 0f
                                     inlineCropRight = 1f
@@ -658,7 +661,12 @@ class QuickCaptureActivity : ComponentActivity() {
                                     return@launch
                                 }
                                 val trimmedNote = noteText.trim().ifBlank { voiceState.liveTranscript.trim() }
-                                val rawBmp = capturedBitmap
+                                val audioFile = savedAudioFile
+                                val audioDur = savedAudioDuration
+                                val shouldAttachScreenshot = capturedBitmap != null && (
+                                    includeScreenshot || (trimmedNote.isEmpty() && audioFile == null)
+                                    )
+                                val rawBmp = if (shouldAttachScreenshot) capturedBitmap else null
                                 val hasInlineCrop = rawBmp != null && (
                                     inlineCropLeft > 0.015f ||
                                         inlineCropTop > 0.015f ||
@@ -676,7 +684,9 @@ class QuickCaptureActivity : ComponentActivity() {
                                         )
                                     }
                                 } else rawBmp
-                                val imgFile = if (hasInlineCrop && bmpSnapshot != null) {
+                                val imgFile = if (!shouldAttachScreenshot) {
+                                    null
+                                } else if (hasInlineCrop && bmpSnapshot != null) {
                                     withContext(Dispatchers.IO) {
                                         runCatching { AttachmentImageHelper.saveBitmap(this@QuickCaptureActivity, bmpSnapshot) }.getOrNull()
                                     }
@@ -687,18 +697,20 @@ class QuickCaptureActivity : ComponentActivity() {
                                         }
                                     } else null
                                 }
-                                val audioFile = savedAudioFile
-                                val audioDur = savedAudioDuration
                                 if (trimmedNote.isEmpty() && imgFile == null && audioFile == null && assistScreenText.isBlank()) {
                                     isSavingCapture = false
                                     return@launch
                                 }
 
-                                val ocrBg = listOf(visualAnalysis?.extractedText.orEmpty(), assistScreenText)
-                                    .filter { it.isNotBlank() }
-                                    .distinct()
-                                    .joinToString("\n")
-                                val activeSource = sourceApp
+                                val ocrBg = if (shouldAttachScreenshot) {
+                                    listOf(visualAnalysis?.extractedText.orEmpty(), assistScreenText)
+                                        .filter { it.isNotBlank() }
+                                        .distinct()
+                                        .joinToString("\n")
+                                } else {
+                                    ""
+                                }
+                                val activeSource = if (shouldAttachScreenshot) sourceApp else null
                                 val structured = StructuredAiPipeline.extract(
                                     title = trimmedNote,
                                     content = trimmedNote,
@@ -813,11 +825,14 @@ class QuickCaptureActivity : ComponentActivity() {
                         EssentialSpaceCaptureOverlay(
                             vaultReady = vaultReady,
                             capturedBitmap = capturedBitmap,
+                            includeScreenshot = includeScreenshot,
+                            onToggleIncludeScreenshot = { includeScreenshot = !includeScreenshot },
                             cropLeft = inlineCropLeft,
                             cropTop = inlineCropTop,
                             cropRight = inlineCropRight,
                             cropBottom = inlineCropBottom,
                             onCropChanged = { l, t, r, b ->
+                                includeScreenshot = true
                                 inlineCropLeft = l
                                 inlineCropTop = t
                                 inlineCropRight = r
@@ -991,6 +1006,8 @@ private fun cropBitmapByFractions(
 private fun EssentialSpaceCaptureOverlay(
     vaultReady: Boolean,
     capturedBitmap: Bitmap?,
+    includeScreenshot: Boolean,
+    onToggleIncludeScreenshot: () -> Unit,
     cropLeft: Float,
     cropTop: Float,
     cropRight: Float,
@@ -1177,10 +1194,11 @@ private fun EssentialSpaceCaptureOverlay(
                                 .clip(RoundedCornerShape(26.dp))
                                 .background(Color(0xFF101013))
                                 .border(
-                                    width = 1.75.dp,
-                                    brush = accentBorderBrush,
+                                    width = if (includeScreenshot) 2.dp else 1.dp,
+                                    brush = if (includeScreenshot) accentBorderBrush else SolidColor(Color(0xFF3A3A40)),
                                     shape = RoundedCornerShape(26.dp)
                                 )
+                                .clickable { onToggleIncludeScreenshot() }
                                 .onSizeChanged { previewBoxSize = it }
                                 .testTag("quick_capture_screenshot_card")
                         ) {
@@ -1188,6 +1206,7 @@ private fun EssentialSpaceCaptureOverlay(
                                 bitmap = capturedBitmap.asImageBitmap(),
                                 contentDescription = "Yakalanan ekran görüntüsü",
                                 contentScale = ContentScale.Fit,
+                                alpha = if (includeScreenshot) 1f else 0.45f,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 240.dp, max = 460.dp)
@@ -1286,35 +1305,38 @@ private fun EssentialSpaceCaptureOverlay(
                                 drawLine(EssentialAccentGold, Offset(cr, cb), Offset(cr, cb - hLen), stroke)
                             }
 
-                            if (sourceApp != null) {
-                                Surface(
-                                    modifier = Modifier
-                                        .align(Alignment.TopStart)
-                                        .padding(12.dp)
-                                        .testTag("quick_capture_source_app_badge"),
-                                    shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.78f),
-                                    border = BorderStroke(0.75.dp, EssentialAccentGold.copy(alpha = 0.5f))
+                            Surface(
+                                onClick = onToggleIncludeScreenshot,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(12.dp)
+                                    .testTag("quick_capture_source_app_badge"),
+                                shape = CircleShape,
+                                color = if (includeScreenshot) EssentialAccentOrange.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.78f),
+                                border = BorderStroke(0.75.dp, if (includeScreenshot) EssentialAccentGold else Color(0xFF5A5A60))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Apps,
-                                            contentDescription = null,
-                                            tint = EssentialAccentGold,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Text(
-                                            text = "Kaynak: ${sourceApp.displayName}",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Filled.Apps,
+                                        contentDescription = null,
+                                        tint = if (includeScreenshot) Color.Black else EssentialAccentGold,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = if (includeScreenshot) {
+                                            "SS Eklenecek ✓"
+                                        } else {
+                                            "SS eklemek için dokun"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (includeScreenshot) Color.Black else Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
 
