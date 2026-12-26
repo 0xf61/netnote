@@ -561,6 +561,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                             settings = uiState.settings,
                                             vaultFingerprint = uiState.vaultFingerprint,
                                             webSessionKeyHashParam = viewModel.getLanWebSessionKeyHashParam(),
+                                            lanAuthToken = viewModel.syncManager.getLanAuthToken(),
                                             onEnsureServerActive = viewModel::ensureLanServerLiveIfEnabled,
                                             onToggleP2p = viewModel::setP2pSyncEnabled,
                                             onToggleWebUi = viewModel::setLanWebUiEnabled,

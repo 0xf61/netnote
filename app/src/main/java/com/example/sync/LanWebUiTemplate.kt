@@ -459,6 +459,131 @@ object LanWebUiTemplate {
   }
   .body-input::placeholder { color: var(--dim); }
 
+  /* ===== Screenshot Paste Composer & Attachments ===== */
+  .drop-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    background: rgba(10, 10, 12, 0.86);
+    border: 2px dashed var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    backdrop-filter: blur(4px);
+  }
+  .drop-overlay-card {
+    background: var(--sidebar);
+    border: 1px solid var(--accent);
+    border-radius: 18px;
+    padding: 24px 32px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .drop-overlay-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .drop-overlay-sub {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .paste-composer {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 12px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 6px;
+  }
+  .paste-thumb {
+    width: 84px;
+    height: 64px;
+    object-fit: cover;
+    border-radius: 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .paste-controls {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .paste-caption {
+    width: 100%;
+    background: var(--bg);
+    color: var(--ink);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 11px;
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+  }
+  .paste-caption:focus { border-color: var(--accent); }
+  .paste-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .paste-hint {
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .paste-btn-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn-ghost {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 6px 11px;
+    font-family: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .btn-ghost:hover { color: var(--ink); background: var(--hover); }
+  .btn-send-shot {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    padding: 6px 14px;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-send-shot:hover { opacity: 0.92; }
+  .btn-send-shot:disabled { opacity: 0.5; cursor: wait; }
+  .attachments-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 4px 0 6px;
+  }
+  .note-attachment-img {
+    max-width: 100%;
+    max-height: 440px;
+    object-fit: contain;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--sidebar);
+    align-self: flex-start;
+  }
+
   .mobile-only { display: none; }
 
   @media (max-width: 860px) {
@@ -563,14 +688,35 @@ object LanWebUiTemplate {
 
     <div class="editor-scroll">
       <div class="editor-inner">
+        <div class="paste-composer hidden" id="pasteComposer">
+          <img class="paste-thumb" id="pasteThumb" alt="Önizleme">
+          <div class="paste-controls">
+            <input type="text" class="paste-caption" id="pasteCaptionInput" placeholder="Ekran görüntüsü notu (opsiyonel)..." onkeydown="if(event.key==='Enter'){event.preventDefault();sendPastedScreenshot();}">
+            <div class="paste-actions">
+              <span class="paste-hint" id="pasteMeta">Yapıştırıldı · JPEG olarak sıkıştırılır</span>
+              <div class="paste-btn-row">
+                <button class="btn-ghost" type="button" onclick="cancelPastedScreenshot()">İptal</button>
+                <button class="btn-send-shot" type="button" id="pasteSendBtn" onclick="sendPastedScreenshot()">Gönder</button>
+              </div>
+            </div>
+          </div>
+        </div>
         <input type="text" class="title-input" id="newTitle" placeholder="Başlık" oninput="scheduleAutoSave()">
         <div class="tags-row" id="editorTagsRow">
           <input type="text" class="tag-add-input" id="tagAddInput" placeholder="+ Etiket" onkeydown="onTagInputKey(event)">
         </div>
-        <textarea class="body-input" id="newContent" placeholder="Yazmaya başla..." oninput="scheduleAutoSave()"></textarea>
+        <div class="attachments-strip hidden" id="editorAttachments"></div>
+        <textarea class="body-input" id="newContent" placeholder="Yazmaya başla... (Ekran görüntüsü için Cmd+V / Ctrl+V veya sürükleyip bırak)" oninput="scheduleAutoSave()"></textarea>
       </div>
     </div>
   </main>
+</div>
+
+<div class="drop-overlay hidden" id="dropOverlay">
+  <div class="drop-overlay-card">
+    <div class="drop-overlay-title">Ekran görüntüsünü bırak</div>
+    <div class="drop-overlay-sub">Önizleme açılır, not ekleyip telefona gönderebilirsin</div>
+  </div>
 </div>
 
 <script>
@@ -585,6 +731,7 @@ let useSubtle = !!(window.isSecureContext && window.crypto && window.crypto.subt
 
 let subtleKey = null;
 let rawKeyBytes = null;
+let lanAuthToken = "";
 let decodedItems = [];
 let editingItemId = null;
 let editorType = "NOTE";
@@ -593,6 +740,12 @@ let editorTags = [];
 let activeFilter = "ALL";
 let activeTag = null;
 let autoSaveTimer = null;
+let pendingPasteFile = null;
+let pendingPastePreviewUrl = null;
+let dragDepthCounter = 0;
+let attachmentRenderSeq = 0;
+const attachmentObjectUrlCache = new Map();
+const SAFE_ATTACHMENT_RE = /^[a-zA-Z0-9._-]+$/;
 
 function normPhrase(s) {
   return s.trim().toLowerCase().replace(/[^a-z]+/g, " ").trim();
@@ -624,6 +777,33 @@ function bytesToB64(bytes) {
 }
 function bytesToHexUpper(bytes) {
   return Array.from(bytes).map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+function bytesToHexLower(bytes) {
+  return Array.from(bytes).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+async function deriveLanAuthToken(fp) {
+  const cleanFp = (fp || "").trim().toUpperCase();
+  if (!cleanFp || cleanFp === "LOCKED") return "";
+  const inputBytes = utf8Bytes("netnot-lan-v1:" + cleanFp);
+  if (useSubtle) {
+    try {
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", inputBytes));
+      return bytesToHexLower(digest).slice(0, 24);
+    } catch (_) {
+      useSubtle = false;
+    }
+  }
+  return bytesToHexLower(sha256(inputBytes)).slice(0, 24);
+}
+function getAuthHeaders(extra) {
+  const headers = Object.assign({}, extra || {});
+  if (lanAuthToken) headers["X-NetNot-Token"] = lanAuthToken;
+  return headers;
+}
+function isSafeAttachmentName(name) {
+  return typeof name === "string" && name.length > 0 && name.length <= 128 &&
+    name.indexOf("..") === -1 && name.indexOf("/") === -1 && name.indexOf("\\") === -1 &&
+    SAFE_ATTACHMENT_RE.test(name);
 }
 function randBytes(n) {
   const b = new Uint8Array(n);
@@ -975,15 +1155,32 @@ async function openUnlockedWorkspace() {
 
 async function tryAutoUnlockFromHash() {
   const rawHash = (window.location.hash || "").replace(/^#/, "");
-  if (!rawHash) return;
+  if (!rawHash) {
+    if (!lanAuthToken && EXPECTED_FP && EXPECTED_FP !== "LOCKED") {
+      lanAuthToken = await deriveLanAuthToken(EXPECTED_FP);
+    }
+    return;
+  }
   const params = new URLSearchParams(rawHash);
   const keyParam = (params.get("key") || "").trim();
-  if (!keyParam) return;
+  const tokenParam = (params.get("token") || "").trim();
+  if (tokenParam) {
+    lanAuthToken = tokenParam;
+  }
 
-  // Scrub the secret key immediately from the browser URL bar/history
-  try {
-    history.replaceState(null, "", window.location.pathname + window.location.search);
-  } catch (_) {}
+  // Scrub secret key/token immediately from the browser URL bar/history
+  if (keyParam || tokenParam) {
+    try {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    } catch (_) {}
+  }
+
+  if (!keyParam) {
+    if (!lanAuthToken && EXPECTED_FP && EXPECTED_FP !== "LOCKED") {
+      lanAuthToken = await deriveLanAuthToken(EXPECTED_FP);
+    }
+    return;
+  }
 
   const statusEl = document.getElementById("unlockStatus");
   const btn = document.getElementById("unlockBtn");
@@ -1007,6 +1204,10 @@ async function tryAutoUnlockFromHash() {
       statusEl.className = "status-line err";
       statusEl.textContent = "QR anahtarı bu kasayla uyuşmadı.";
       return;
+    }
+
+    if (!lanAuthToken) {
+      lanAuthToken = await deriveLanAuthToken(derivedFp || EXPECTED_FP);
     }
 
     statusEl.className = "status-line ok";
@@ -1046,6 +1247,10 @@ async function unlockVault() {
       return;
     }
 
+    if (!lanAuthToken) {
+      lanAuthToken = await deriveLanAuthToken(derivedFp || EXPECTED_FP);
+    }
+
     await openUnlockedWorkspace();
   } catch (err) {
     btn.disabled = false;
@@ -1056,6 +1261,13 @@ async function unlockVault() {
 
 window.addEventListener("DOMContentLoaded", () => {
   tryAutoUnlockFromHash();
+  setupPasteAndDropHandlers();
+});
+
+window.addEventListener("beforeunload", () => {
+  if (pendingPastePreviewUrl) URL.revokeObjectURL(pendingPastePreviewUrl);
+  attachmentObjectUrlCache.forEach(url => URL.revokeObjectURL(url));
+  attachmentObjectUrlCache.clear();
 });
 
 function setSyncVisual(ok, text) {
@@ -1069,7 +1281,10 @@ function setSyncVisual(ok, text) {
 
 async function refreshBlobs() {
   try {
-    const res = await fetch("/api/v1/blobs");
+    if (!lanAuthToken && EXPECTED_FP && EXPECTED_FP !== "LOCKED") {
+      lanAuthToken = await deriveLanAuthToken(EXPECTED_FP);
+    }
+    const res = await fetch("/api/v1/blobs", { headers: getAuthHeaders() });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const json = await res.json();
     decodedItems = [];
@@ -1260,6 +1475,7 @@ function loadItemIntoEditor(item, openMobile) {
   document.getElementById("newTitle").value = item.title || "";
   document.getElementById("newContent").value = item.content || "";
   updateEditorControls();
+  renderEditorAttachments(item);
   renderNotes();
   setSyncVisual(true, "Kaydedildi");
   if (openMobile) document.getElementById("vaultArea").classList.add("mobile-editing");
@@ -1274,6 +1490,7 @@ function createNewNote() {
   document.getElementById("newTitle").value = "";
   document.getElementById("newContent").value = "";
   updateEditorControls();
+  renderEditorAttachments(null);
   renderNotes();
   setSyncVisual(true, "Yeni not");
   document.getElementById("vaultArea").classList.add("mobile-editing");
@@ -1327,6 +1544,7 @@ async function saveEncryptedItem() {
       calendarVisibility: existing ? (existing.calendarVisibility || "PRIVATE_ONLY") : "PRIVATE_ONLY",
       audioFileName: existing ? (existing.audioFileName || null) : null,
       audioDurationSec: existing ? (existing.audioDurationSec || 0) : 0,
+      imageFileName: existing ? (existing.imageFileName || null) : null,
       aiSummary: existing ? (existing.aiSummary || null) : null,
       createdAt: existing ? (existing.createdAt || now) : now,
       updatedAt: now, isDeleted: false
@@ -1367,6 +1585,9 @@ async function deleteEditingItem() {
 }
 
 async function pushBlob(item, isDeleted) {
+  if (!lanAuthToken && EXPECTED_FP && EXPECTED_FP !== "LOCKED") {
+    lanAuthToken = await deriveLanAuthToken(EXPECTED_FP);
+  }
   const encryptedPayload = await encryptJson(item);
   const body = {
     blobs: [{
@@ -1377,10 +1598,265 @@ async function pushBlob(item, isDeleted) {
   };
   const res = await fetch("/api/v1/blobs", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(body)
   });
   if (!res.ok) throw new Error("HTTP " + res.status);
+}
+
+/* ===== Authenticated Attachment Rendering ===== */
+function extractItemImageNames(item) {
+  if (!item) return [];
+  const names = [];
+  if (item.imageFileName && isSafeAttachmentName(item.imageFileName)) {
+    names.push(item.imageFileName);
+  }
+  const content = String(item.content || "");
+  const imgRe = /!\[[^\]]*\]\(([^)]+)\)/g;
+  let m;
+  while ((m = imgRe.exec(content)) !== null) {
+    const candidate = String(m[1] || "").trim();
+    if (isSafeAttachmentName(candidate) && names.indexOf(candidate) === -1) {
+      names.push(candidate);
+    }
+  }
+  return names;
+}
+
+async function fetchAttachmentObjectUrl(fileName) {
+  if (!isSafeAttachmentName(fileName)) return null;
+  if (attachmentObjectUrlCache.has(fileName)) {
+    return attachmentObjectUrlCache.get(fileName);
+  }
+  if (!lanAuthToken && EXPECTED_FP && EXPECTED_FP !== "LOCKED") {
+    lanAuthToken = await deriveLanAuthToken(EXPECTED_FP);
+  }
+  const res = await fetch("/api/v1/attachments/" + encodeURIComponent(fileName), {
+    headers: getAuthHeaders()
+  });
+  if (!res.ok) return null;
+  const blob = await res.blob();
+  const objUrl = URL.createObjectURL(blob);
+  attachmentObjectUrlCache.set(fileName, objUrl);
+  return objUrl;
+}
+
+async function renderEditorAttachments(item) {
+  const container = document.getElementById("editorAttachments");
+  if (!container) return;
+  const seq = ++attachmentRenderSeq;
+  container.innerHTML = "";
+  const names = extractItemImageNames(item);
+  if (names.length === 0) {
+    container.classList.add("hidden");
+    return;
+  }
+  container.classList.remove("hidden");
+  for (const fileName of names) {
+    try {
+      const objUrl = await fetchAttachmentObjectUrl(fileName);
+      if (seq !== attachmentRenderSeq) return;
+      if (!objUrl) continue;
+      const img = document.createElement("img");
+      img.className = "note-attachment-img";
+      img.src = objUrl;
+      img.alt = fileName;
+      container.appendChild(img);
+    } catch (_) {}
+  }
+  if (seq === attachmentRenderSeq && container.children.length === 0) {
+    container.classList.add("hidden");
+  }
+}
+
+/* ===== Cmd+V / Ctrl+V Screenshot Paste & Drag-Drop ===== */
+function isVaultUnlocked() {
+  const area = document.getElementById("vaultArea");
+  return area && !area.classList.contains("hidden");
+}
+
+function setupPasteAndDropHandlers() {
+  document.addEventListener("paste", ev => {
+    if (!isVaultUnlocked()) return;
+    const items = (ev.clipboardData && ev.clipboardData.items) ? ev.clipboardData.items : [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it && it.type && it.type.indexOf("image/") === 0) {
+        const file = it.getAsFile();
+        if (file) {
+          ev.preventDefault();
+          openPastedImage(file);
+          return;
+        }
+      }
+    }
+  });
+
+  const hasFiles = ev => ev.dataTransfer && Array.from(ev.dataTransfer.types || []).indexOf("Files") !== -1;
+
+  document.addEventListener("dragenter", ev => {
+    if (!isVaultUnlocked() || !hasFiles(ev)) return;
+    ev.preventDefault();
+    dragDepthCounter++;
+    document.getElementById("dropOverlay").classList.remove("hidden");
+  });
+
+  document.addEventListener("dragover", ev => {
+    if (!isVaultUnlocked() || !hasFiles(ev)) return;
+    ev.preventDefault();
+  });
+
+  document.addEventListener("dragleave", ev => {
+    if (!isVaultUnlocked()) return;
+    dragDepthCounter = Math.max(0, dragDepthCounter - 1);
+    if (dragDepthCounter === 0) {
+      document.getElementById("dropOverlay").classList.add("hidden");
+    }
+  });
+
+  document.addEventListener("drop", ev => {
+    if (!isVaultUnlocked()) return;
+    dragDepthCounter = 0;
+    document.getElementById("dropOverlay").classList.add("hidden");
+    const files = (ev.dataTransfer && ev.dataTransfer.files) ? ev.dataTransfer.files : [];
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      if (f && (f.type.indexOf("image/") === 0 || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name || ""))) {
+        ev.preventDefault();
+        openPastedImage(f);
+        return;
+      }
+    }
+  });
+}
+
+function openPastedImage(file) {
+  if (pendingPastePreviewUrl) URL.revokeObjectURL(pendingPastePreviewUrl);
+  pendingPasteFile = file;
+  pendingPastePreviewUrl = URL.createObjectURL(file);
+  document.getElementById("pasteThumb").src = pendingPastePreviewUrl;
+  document.getElementById("pasteCaptionInput").value = "";
+  const kb = Math.max(1, Math.round((file.size || 0) / 1024));
+  document.getElementById("pasteMeta").textContent = "Hazır (" + kb + " KB) · JPEG olarak sıkıştırılır";
+  document.getElementById("pasteSendBtn").disabled = false;
+  document.getElementById("pasteComposer").classList.remove("hidden");
+  document.getElementById("vaultArea").classList.add("mobile-editing");
+  document.getElementById("pasteCaptionInput").focus();
+}
+
+function cancelPastedScreenshot() {
+  pendingPasteFile = null;
+  if (pendingPastePreviewUrl) {
+    URL.revokeObjectURL(pendingPastePreviewUrl);
+    pendingPastePreviewUrl = null;
+  }
+  document.getElementById("pasteComposer").classList.add("hidden");
+}
+
+function compressImageToJpegBlob(file, maxDim, quality) {
+  return new Promise((resolve, reject) => {
+    const tempUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        URL.revokeObjectURL(tempUrl);
+        let w = img.naturalWidth || img.width || 1;
+        let h = img.naturalHeight || img.height || 1;
+        const maxSide = Math.max(w, h);
+        if (maxSide > maxDim) {
+          const scale = maxDim / maxSide;
+          w = Math.max(1, Math.round(w * scale));
+          h = Math.max(1, Math.round(h * scale));
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        canvas.toBlob(blob => {
+          if (blob) resolve(blob);
+          else reject(new Error("JPEG dönüşümü başarısız"));
+        }, "image/jpeg", quality);
+      } catch (err) {
+        reject(err);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(tempUrl);
+      reject(new Error("Görsel okunamadı"));
+    };
+    img.src = tempUrl;
+  });
+}
+
+async function sendPastedScreenshot() {
+  if (!pendingPasteFile) return;
+  const sendBtn = document.getElementById("pasteSendBtn");
+  const metaEl = document.getElementById("pasteMeta");
+  const caption = (document.getElementById("pasteCaptionInput").value || "").trim();
+  sendBtn.disabled = true;
+  metaEl.textContent = "Sıkıştırılıyor...";
+  setSyncVisual(false, "Yükleniyor...");
+
+  try {
+    if (!lanAuthToken && EXPECTED_FP && EXPECTED_FP !== "LOCKED") {
+      lanAuthToken = await deriveLanAuthToken(EXPECTED_FP);
+    }
+    const jpegBlob = await compressImageToJpegBlob(pendingPasteFile, 1600, 0.85);
+    const shotId = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID().slice(0, 8)
+      : (Date.now().toString(36) + Math.floor(Math.random() * 999));
+    const fileName = "shot_" + shotId + ".jpg";
+
+    metaEl.textContent = "Gönderiliyor (" + Math.max(1, Math.round(jpegBlob.size / 1024)) + " KB)...";
+    const uploadRes = await fetch("/api/v1/attachments/" + encodeURIComponent(fileName), {
+      method: "POST",
+      headers: getAuthHeaders({ "Content-Type": "image/jpeg" }),
+      body: jpegBlob
+    });
+    if (!uploadRes.ok) throw new Error("Yükleme hatası HTTP " + uploadRes.status);
+
+    attachmentObjectUrlCache.set(fileName, URL.createObjectURL(jpegBlob));
+
+    const now = Date.now();
+    const id = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : ("web-" + now + "-" + Math.floor(Math.random() * 9999));
+    const content = caption ? (caption + "\n\n![image](" + fileName + ")") : ("![image](" + fileName + ")");
+    const item = {
+      id, spaceId: "personal", keyVersion: 1, type: "NOTE",
+      title: caption || "Ekran Görüntüsü",
+      content,
+      tags: activeTag ? [activeTag] : [],
+      isPinned: false,
+      isCompleted: false,
+      priority: "NORMAL",
+      dueDateMillis: null,
+      endTimeMillis: null,
+      calendarVisibility: "PRIVATE_ONLY",
+      audioFileName: null,
+      audioDurationSec: 0,
+      imageFileName: fileName,
+      aiSummary: null,
+      createdAt: now,
+      updatedAt: now,
+      isDeleted: false
+    };
+
+    await pushBlob(item, false);
+    decodedItems.unshift(item);
+    decodedItems.sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0));
+    cancelPastedScreenshot();
+    renderSidebar();
+    loadItemIntoEditor(item, true);
+    setSyncVisual(true, "Gönderildi");
+  } catch (err) {
+    sendBtn.disabled = false;
+    metaEl.textContent = "Hata: " + (err && err.message ? err.message : "Gönderilemedi");
+    setSyncVisual(false, "Gönderilemedi");
+  }
 }
 </script>
 </body>

@@ -79,6 +79,7 @@ fun SyncNetworkScreen(
     settings: NetNotSettings,
     vaultFingerprint: String,
     webSessionKeyHashParam: String?,
+    lanAuthToken: String? = null,
     onEnsureServerActive: () -> Unit,
     onToggleP2p: (Boolean) -> Unit,
     onToggleWebUi: (Boolean) -> Unit,
@@ -105,9 +106,13 @@ fun SyncNetworkScreen(
 
     val scheme = if (syncState.isTlsEnabled) "https" else "http"
     val webUiBaseUrl = "$scheme://${syncState.localIpAddress}:${syncState.port}"
-    val webUiQrLoginUrl = remember(webUiBaseUrl, webSessionKeyHashParam) {
-        if (!webSessionKeyHashParam.isNullOrBlank()) {
-            "$webUiBaseUrl/#key=$webSessionKeyHashParam"
+    val webUiQrLoginUrl = remember(webUiBaseUrl, webSessionKeyHashParam, lanAuthToken) {
+        val hashParts = buildList {
+            if (!webSessionKeyHashParam.isNullOrBlank()) add("key=$webSessionKeyHashParam")
+            if (!lanAuthToken.isNullOrBlank()) add("token=$lanAuthToken")
+        }
+        if (hashParts.isNotEmpty()) {
+            "$webUiBaseUrl/#${hashParts.joinToString("&")}"
         } else {
             webUiBaseUrl
         }

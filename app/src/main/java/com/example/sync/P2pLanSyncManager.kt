@@ -9,6 +9,7 @@ import android.net.wifi.WifiManager
 import com.example.data.VaultRepository
 import com.example.model.DiscoveredPeer
 import com.example.model.SyncBlobDto
+import com.example.ui.screens.AttachmentImageHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,7 +24,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.OutputStreamWriter
+import java.security.MessageDigest
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -65,6 +69,74 @@ class P2pLanSyncManager(
 ) {
     companion object {
         private const val SERVICE_TYPE = "_netnot._tcp."
+        private const val LAN_TOKEN_HEADER = "X-NetNot-Token"
+        private const val MAX_JSON_BODY_BYTES = 2_000_000
+        private const val MAX_ATTACHMENT_BODY_BYTES = 8 * 1024 * 1024
+        private val SAFE_ATTACHMENT_NAME_REGEX = Regex("^[a-zA-Z0-9._-]+$")
+    }
+
+    fun getLanAuthToken(): String = computeLanAuthToken(repository.crypto.getVaultFingerprint())
+
+    private fun computeLanAuthToken(fingerprint: String): String {
+        val cleanFp = fingerprint.trim().uppercase()
+        if (cleanFp.isEmpty()) return ""
+        return repository.crypto.sha256Hex("netnot-lan-v1:$cleanFp").take(24)
+    }
+
+    private fun isAuthorized(requestToken: String?): Boolean {
+        val expected = getLanAuthToken()
+        if (expected.isEmpty() || requestToken.isNullOrBlank()) return false
+        return MessageDigest.isEqual(
+            expected.toByteArray(Charsets.UTF_8),
+            requestToken.trim().toByteArray(Charsets.UTF_8)
+        )
+    }
+
+    private fun sanitizeAttachmentName(rawName: String): String? {
+        if (rawName.isBlank() || rawName.length > 128) return null
+        if (rawName.contains("..") || rawName.contains("/") || rawName.contains("\\")) return null
+        if (!SAFE_ATTACHMENT_NAME_REGEX.matches(rawName)) return null
+        return rawName
+    }
+
+    private fun detectAttachmentContentType(bytes: ByteArray): String {
+        if (bytes.size >= 3 &&
+            bytes[0] == 0xFF.toByte() &&
+            bytes[1] == 0xD8.toByte() &&
+            bytes[2] == 0xFF.toByte()
+        ) {
+            return "image/jpeg"
+        }
+        if (bytes.size >= 8 &&
+            bytes[0] == 0x89.toByte() &&
+            bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x4E.toByte() &&
+            bytes[3] == 0x47.toByte()
+        ) {
+            return "image/png"
+        }
+        if (bytes.size >= 12 &&
+            bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte() &&
+            bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() &&
+            bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
+        ) {
+            return "image/webp"
+        }
+        return "application/octet-stream"
+    }
+
+    private fun resolveAllowedSameOrigin(origin: String?, host: String?): String? {
+        if (origin.isNullOrBlank() || host.isNullOrBlank()) return null
+        val trimmedOrigin = origin.trim().removeSuffix("/")
+        val trimmedHost = host.trim()
+        return if (trimmedOrigin.equals("https://$trimmedHost", ignoreCase = true) ||
+            trimmedOrigin.equals("http://$trimmedHost", ignoreCase = true)
+        ) {
+            trimmedOrigin
+        } else {
+            null
+        }
     }
 
     private val nsdManager: NsdManager? =
@@ -317,11 +389,14 @@ class P2pLanSyncManager(
             updatePeerStatus(host, port, vaultMatch = isMatch, msg = if (isMatch) "Kasa eşleşti" else "Farklı kurtarma anahtarı")
             if (!isMatch) return -1
 
+            val peerToken = computeLanAuthToken(remoteFp)
+
             // Step 2: Pull encrypted blobs from peer
             val getConn = openLanConnection(scheme, host, port, "/api/v1/blobs").apply {
                 connectTimeout = 3000
                 readTimeout = 4000
                 requestMethod = "GET"
+                setRequestProperty(LAN_TOKEN_HEADER, peerToken)
             }
             val pullBody = getConn.inputStream.bufferedReader().use { it.readText() }
             getConn.disconnect()
@@ -343,6 +418,7 @@ class P2pLanSyncManager(
                 requestMethod = "POST"
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
+                setRequestProperty(LAN_TOKEN_HEADER, peerToken)
             }
             OutputStreamWriter(postConn.outputStream, Charsets.UTF_8).use { it.write(payload) }
             postConn.responseCode
@@ -446,31 +522,68 @@ class P2pLanSyncManager(
             val method = parts.getOrNull(0) ?: "GET"
             val path = parts.getOrNull(1)?.substringBefore("?") ?: "/"
 
-            val contentLength = lines
-                .firstOrNull { it.startsWith("Content-Length:", ignoreCase = true) }
-                ?.substringAfter(":")
-                ?.trim()
-                ?.toIntOrNull() ?: 0
-
-            val bodyStr = if (contentLength in 1..2_000_000) {
-                val buf = ByteArray(contentLength)
-                var readTotal = 0
-                while (readTotal < contentLength) {
-                    val n = input.read(buf, readTotal, contentLength - readTotal)
-                    if (n <= 0) break
-                    readTotal += n
+            val headers = mutableMapOf<String, String>()
+            for (i in 1 until lines.size) {
+                val line = lines[i]
+                val colon = line.indexOf(':')
+                if (colon > 0) {
+                    headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
                 }
-                String(buf, 0, readTotal, Charsets.UTF_8)
-            } else {
-                ""
             }
 
-            val output = socket.getOutputStream()
-            when {
-                method == "OPTIONS" -> {
-                    writeHttpResponse(output, "204 No Content", "text/plain; charset=utf-8", "")
-                }
+            val contentLength = headers["content-length"]?.toIntOrNull() ?: 0
+            val requestToken = headers[LAN_TOKEN_HEADER.lowercase()]
+            val allowedOrigin = resolveAllowedSameOrigin(headers["origin"], headers["host"])
 
+            val output = socket.getOutputStream()
+
+            if (method == "OPTIONS") {
+                writeHttpResponse(output, "204 No Content", "text/plain; charset=utf-8", "", allowedOrigin)
+                return
+            }
+
+            val requiresAuth = path == "/api/v1/blobs" || path.startsWith("/api/v1/attachments/")
+            if (requiresAuth && !isAuthorized(requestToken)) {
+                writeHttpResponse(
+                    output,
+                    "401 Unauthorized",
+                    "application/json; charset=utf-8",
+                    """{"error":"unauthorized"}""",
+                    allowedOrigin
+                )
+                return
+            }
+
+            val isAttachmentUpload = method == "POST" && path.startsWith("/api/v1/attachments/")
+            val maxBodyBytes = if (isAttachmentUpload) MAX_ATTACHMENT_BODY_BYTES else MAX_JSON_BODY_BYTES
+            val bodyBytes = if (method == "POST") {
+                if (contentLength < 0 || contentLength > maxBodyBytes) {
+                    writeHttpResponse(
+                        output,
+                        "413 Payload Too Large",
+                        "application/json; charset=utf-8",
+                        """{"error":"payload_too_large"}""",
+                        allowedOrigin
+                    )
+                    return
+                }
+                if (contentLength > 0) {
+                    val buf = ByteArray(contentLength)
+                    var readTotal = 0
+                    while (readTotal < contentLength) {
+                        val n = input.read(buf, readTotal, contentLength - readTotal)
+                        if (n <= 0) break
+                        readTotal += n
+                    }
+                    if (readTotal == contentLength) buf else buf.copyOf(readTotal)
+                } else {
+                    ByteArray(0)
+                }
+            } else {
+                ByteArray(0)
+            }
+
+            when {
                 method == "GET" && path == "/api/v1/info" -> {
                     val resp = JSONObject().apply {
                         put("app", "NetNot")
@@ -478,7 +591,7 @@ class P2pLanSyncManager(
                         put("device", deviceAlias)
                         put("fingerprint", repository.crypto.getVaultFingerprint())
                     }.toString()
-                    writeHttpResponse(output, "200 OK", "application/json; charset=utf-8", resp)
+                    writeHttpResponse(output, "200 OK", "application/json; charset=utf-8", resp, allowedOrigin)
                 }
 
                 method == "GET" && path == "/api/v1/blobs" -> {
@@ -489,10 +602,11 @@ class P2pLanSyncManager(
                         put("fingerprint", repository.crypto.getVaultFingerprint())
                         put("blobs", arr)
                     }.toString()
-                    writeHttpResponse(output, "200 OK", "application/json; charset=utf-8", resp)
+                    writeHttpResponse(output, "200 OK", "application/json; charset=utf-8", resp, allowedOrigin)
                 }
 
                 method == "POST" && path == "/api/v1/blobs" -> {
+                    val bodyStr = String(bodyBytes, Charsets.UTF_8)
                     val incoming = parseBlobsJson(bodyStr)
                     val applied = repository.mergeRemoteBlobs(incoming)
                     if (applied > 0) {
@@ -503,7 +617,101 @@ class P2pLanSyncManager(
                         )
                     }
                     val resp = JSONObject().apply { put("applied", applied) }.toString()
-                    writeHttpResponse(output, "200 OK", "application/json; charset=utf-8", resp)
+                    writeHttpResponse(output, "200 OK", "application/json; charset=utf-8", resp, allowedOrigin)
+                }
+
+                method == "GET" && path.startsWith("/api/v1/attachments/") -> {
+                    val rawName = path.removePrefix("/api/v1/attachments/")
+                    val safeName = sanitizeAttachmentName(rawName)
+                    if (safeName == null) {
+                        writeHttpResponse(
+                            output,
+                            "400 Bad Request",
+                            "application/json; charset=utf-8",
+                            """{"error":"invalid_name"}""",
+                            allowedOrigin
+                        )
+                        return
+                    }
+                    val dir = AttachmentImageHelper.attachmentsDir(context)
+                    val file = File(dir, safeName)
+                    if (file.canonicalFile.parentFile != dir.canonicalFile) {
+                        writeHttpResponse(
+                            output,
+                            "400 Bad Request",
+                            "application/json; charset=utf-8",
+                            """{"error":"invalid_path"}""",
+                            allowedOrigin
+                        )
+                        return
+                    }
+                    if (!file.exists() || !file.isFile) {
+                        writeHttpResponse(
+                            output,
+                            "404 Not Found",
+                            "application/json; charset=utf-8",
+                            """{"error":"not_found"}""",
+                            allowedOrigin
+                        )
+                        return
+                    }
+                    val fileBytes = file.readBytes()
+                    val contentType = detectAttachmentContentType(fileBytes)
+                    writeHttpBytesResponse(output, "200 OK", contentType, fileBytes, allowedOrigin)
+                }
+
+                method == "POST" && path.startsWith("/api/v1/attachments/") -> {
+                    val rawName = path.removePrefix("/api/v1/attachments/")
+                    val safeName = sanitizeAttachmentName(rawName)
+                    if (safeName == null) {
+                        writeHttpResponse(
+                            output,
+                            "400 Bad Request",
+                            "application/json; charset=utf-8",
+                            """{"error":"invalid_name"}""",
+                            allowedOrigin
+                        )
+                        return
+                    }
+                    if (bodyBytes.isEmpty()) {
+                        writeHttpResponse(
+                            output,
+                            "400 Bad Request",
+                            "application/json; charset=utf-8",
+                            """{"error":"empty_body"}""",
+                            allowedOrigin
+                        )
+                        return
+                    }
+                    val dir = AttachmentImageHelper.attachmentsDir(context)
+                    val targetFile = File(dir, safeName)
+                    if (targetFile.canonicalFile.parentFile != dir.canonicalFile) {
+                        writeHttpResponse(
+                            output,
+                            "400 Bad Request",
+                            "application/json; charset=utf-8",
+                            """{"error":"invalid_path"}""",
+                            allowedOrigin
+                        )
+                        return
+                    }
+                    val tmpFile = File(dir, ".tmp_$safeName")
+                    FileOutputStream(tmpFile).use { fos ->
+                        fos.write(bodyBytes)
+                        fos.flush()
+                    }
+                    if (!tmpFile.renameTo(targetFile)) {
+                        FileOutputStream(targetFile).use { fos ->
+                            fos.write(bodyBytes)
+                            fos.flush()
+                        }
+                        tmpFile.delete()
+                    }
+                    val resp = JSONObject().apply {
+                        put("saved", safeName)
+                        put("size", bodyBytes.size)
+                    }.toString()
+                    writeHttpResponse(output, "200 OK", "application/json; charset=utf-8", resp, allowedOrigin)
                 }
 
                 method == "GET" && (path == "/" || path == "/index.html") -> {
@@ -512,23 +720,24 @@ class P2pLanSyncManager(
                             deviceAlias = deviceAlias,
                             vaultFingerprint = repository.crypto.getVaultFingerprint().ifEmpty { "LOCKED" }
                         )
-                        writeHttpResponse(output, "200 OK", "text/html; charset=utf-8", html)
+                        writeHttpResponse(output, "200 OK", "text/html; charset=utf-8", html, allowedOrigin)
                     } else {
                         writeHttpResponse(
                             output,
                             "403 Forbidden",
                             "text/plain; charset=utf-8",
-                            "NetNot LAN Web UI kapalı. Uygulamadaki P2P & Ağ sekmesinden açabilirsiniz."
+                            "NetNot LAN Web UI kapalı. Uygulamadaki P2P & Ağ sekmesinden açabilirsiniz.",
+                            allowedOrigin
                         )
                     }
                 }
 
                 method == "GET" && path == "/favicon.ico" -> {
-                    writeHttpResponse(output, "204 No Content", "image/x-icon", "")
+                    writeHttpResponse(output, "204 No Content", "image/x-icon", "", allowedOrigin)
                 }
 
                 else -> {
-                    writeHttpResponse(output, "404 Not Found", "text/plain; charset=utf-8", "Not Found")
+                    writeHttpResponse(output, "404 Not Found", "text/plain; charset=utf-8", "Not Found", allowedOrigin)
                 }
             }
         } catch (_: Exception) {
@@ -544,16 +753,29 @@ class P2pLanSyncManager(
         out: java.io.OutputStream,
         status: String,
         contentType: String,
-        body: String
+        body: String,
+        allowedOrigin: String? = null
     ) {
-        val bodyBytes = body.toByteArray(Charsets.UTF_8)
+        writeHttpBytesResponse(out, status, contentType, body.toByteArray(Charsets.UTF_8), allowedOrigin)
+    }
+
+    private fun writeHttpBytesResponse(
+        out: java.io.OutputStream,
+        status: String,
+        contentType: String,
+        bodyBytes: ByteArray,
+        allowedOrigin: String? = null
+    ) {
         val headers = buildString {
             append("HTTP/1.1 $status\r\n")
             append("Content-Type: $contentType\r\n")
             append("Content-Length: ${bodyBytes.size}\r\n")
-            append("Access-Control-Allow-Origin: *\r\n")
+            if (!allowedOrigin.isNullOrBlank()) {
+                append("Access-Control-Allow-Origin: $allowedOrigin\r\n")
+                append("Vary: Origin\r\n")
+            }
             append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
-            append("Access-Control-Allow-Headers: Content-Type\r\n")
+            append("Access-Control-Allow-Headers: Content-Type, $LAN_TOKEN_HEADER\r\n")
             append("Cache-Control: no-store, no-cache, must-revalidate, max-age=0\r\n")
             append("Pragma: no-cache\r\n")
             append("Expires: 0\r\n")
