@@ -655,19 +655,37 @@ object LanWebUiTemplate {
   .btn-send-shot:disabled { opacity: 0.5; cursor: wait; }
   .attachments-strip {
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
     gap: 10px;
     margin: 4px 0 6px;
   }
   .note-attachment-img {
     max-width: 100%;
-    max-height: 440px;
+    max-height: 220px;
     object-fit: contain;
-    border-radius: 14px;
+    border-radius: 12px;
     border: 1px solid var(--border);
     background: var(--sidebar);
     display: block;
     cursor: zoom-in;
+  }
+  .md-cols {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin: 8px 0;
+  }
+  .md-col {
+    background: var(--sidebar);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    min-width: 0;
+  }
+  @media (max-width: 720px) {
+    .md-cols { grid-template-columns: 1fr; }
   }
   .attachment-card {
     position: relative;
@@ -1050,6 +1068,7 @@ object LanWebUiTemplate {
           <button type="button" class="slash-btn" onclick="applySlashBlock('- ')">Bullet</button>
           <button type="button" class="slash-btn" onclick="applySlashBlock('> ')">Quote</button>
           <button type="button" class="slash-btn" onclick="applySlashBlock('`code`')">Code</button>
+          <button type="button" class="slash-btn" onclick="applySlashBlock(':::cols\nLeft\n|||\nRight\n:::')">2-Col</button>
         </div>
         <textarea class="body-input" id="newContent" placeholder="Start writing... (/ for blocks, Ctrl+B/I, Cmd+K to jump)" oninput="onContentInput()" onkeydown="onEditorKeyDown(event)"></textarea>
         <div class="md-preview hidden" id="mdPreview"></div>
@@ -2703,34 +2722,31 @@ function toggleMarkdownCheckbox(lineIdx) {
   scheduleAutoSave();
 }
 
-function renderMarkdownPreview(raw) {
-  const box = document.getElementById("mdPreview");
-  if (!box) return;
-  const lines = String(raw || "").split(/\r?\n/);
+function renderMarkdownBlockLines(lines, startLineIdx, hdCounterRef) {
   const parts = [];
   let inList = false;
-  let hdCount = 0;
-
   const closeList = () => {
     if (inList) { parts.push("</ul>"); inList = false; }
   };
 
-  lines.forEach((line, idx) => {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const absIdx = startLineIdx + i;
     const trimmed = line.trim();
     if (/^!\[[^\]]*\]\([^)]*\)$/.test(trimmed)) {
-      return;
+      continue;
     }
     if (!trimmed) {
       closeList();
-      return;
+      continue;
     }
     const hm = line.match(/^(#{1,3})\s+(.+?)\s*$/);
     if (hm) {
       closeList();
       const lvl = hm[1].length;
-      const id = "hd-" + (hdCount++);
+      const id = "hd-" + (hdCounterRef.count++);
       parts.push("<h" + lvl + ' id="' + id + '">' + formatInlineMarkdown(hm[2]) + "</h" + lvl + ">");
-      return;
+      continue;
     }
     const cb = line.match(/^-\s+\[([ xX])\]\s+(.*)$/);
     if (cb) {
@@ -2738,28 +2754,63 @@ function renderMarkdownPreview(raw) {
       const checked = cb[1].toLowerCase() === "x";
       parts.push(
         '<label class="md-check-row' + (checked ? " done" : "") + '">' +
-        '<input type="checkbox"' + (checked ? " checked" : "") + ' onchange="toggleMarkdownCheckbox(' + idx + ')">' +
+        '<input type="checkbox"' + (checked ? " checked" : "") + ' onchange="toggleMarkdownCheckbox(' + absIdx + ')">' +
         "<span>" + formatInlineMarkdown(cb[2]) + "</span></label>"
       );
-      return;
+      continue;
     }
     const bm = line.match(/^[-*]\s+(.*)$/);
     if (bm) {
       if (!inList) { parts.push("<ul>"); inList = true; }
       parts.push("<li>" + formatInlineMarkdown(bm[1]) + "</li>");
-      return;
+      continue;
     }
     const bq = line.match(/^>\s?(.*)$/);
     if (bq) {
       closeList();
       parts.push("<blockquote>" + formatInlineMarkdown(bq[1]) + "</blockquote>");
-      return;
+      continue;
     }
     closeList();
     parts.push("<p>" + formatInlineMarkdown(line) + "</p>");
-  });
+  }
   closeList();
-  box.innerHTML = parts.length > 0 ? parts.join("") : '<div class="md-empty">Empty note</div>';
+  return parts.join("");
+}
+
+function renderMarkdownPreview(raw) {
+  const box = document.getElementById("mdPreview");
+  if (!box) return;
+  const lines = String(raw || "").split(/\r?\n/);
+  const parts = [];
+  const hdRef = { count: 0 };
+
+  let i = 0;
+  while (i < lines.length) {
+    if (lines[i].trim() === ":::cols") {
+      const start = i + 1;
+      let end = start;
+      while (end < lines.length && lines[end].trim() !== ":::") end++;
+      const blockLines = lines.slice(start, end);
+      const splitIdx = blockLines.findIndex(l => l.trim() === "|||");
+      if (splitIdx >= 0) {
+        const leftHtml = renderMarkdownBlockLines(blockLines.slice(0, splitIdx), start, hdRef);
+        const rightHtml = renderMarkdownBlockLines(blockLines.slice(splitIdx + 1), start + splitIdx + 1, hdRef);
+        parts.push('<div class="md-cols"><div class="md-col">' + leftHtml + '</div><div class="md-col">' + rightHtml + '</div></div>');
+      } else {
+        parts.push(renderMarkdownBlockLines(blockLines, start, hdRef));
+      }
+      i = end + 1;
+      continue;
+    }
+    let chunkEnd = i;
+    while (chunkEnd < lines.length && lines[chunkEnd].trim() !== ":::cols") chunkEnd++;
+    parts.push(renderMarkdownBlockLines(lines.slice(i, chunkEnd), i, hdRef));
+    i = chunkEnd;
+  }
+
+  const html = parts.join("");
+  box.innerHTML = html.trim() ? html : '<div class="md-empty">Empty note</div>';
 }
 
 function setEditorMode(mode) {
