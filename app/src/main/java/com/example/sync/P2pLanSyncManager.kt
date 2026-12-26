@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.util.Base64
 import com.example.data.VaultRepository
 import com.example.model.DiscoveredPeer
 import com.example.model.SyncBlobDto
@@ -28,6 +29,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStreamWriter
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -36,6 +38,11 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
+import java.net.URLDecoder
+import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLServerSocket
@@ -73,6 +80,134 @@ class P2pLanSyncManager(
         private const val MAX_JSON_BODY_BYTES = 2_000_000
         private const val MAX_ATTACHMENT_BODY_BYTES = 8 * 1024 * 1024
         private val SAFE_ATTACHMENT_NAME_REGEX = Regex("^[a-zA-Z0-9._-]+$")
+        private const val WEB_PAIR_PREFIX = "NNPAIR1"
+        private const val WEB_PAIR_TTL_MS = 120_000L
+        private const val WEB_PAIR_TTL_SEC = 120
+        private const val MAX_WEB_PAIR_SESSIONS = 10
+        private val HEX_32_REGEX = Regex("^[0-9a-f]{32}$")
+        private val HEX_64_REGEX = Regex("^[0-9a-f]{64}$")
+    }
+
+    private data class WebPairSession(
+        val sessionId: String,
+        val createdAtMs: Long,
+        val expiresAtMs: Long,
+        @Volatile var status: String = "PENDING",
+        @Volatile var encryptedBundle: String? = null
+    )
+
+    private val secureRandom = SecureRandom()
+    private val webPairSessions = ConcurrentHashMap<String, WebPairSession>()
+
+    private fun pruneExpiredWebPairSessions(nowMs: Long = System.currentTimeMillis()) {
+        val it = webPairSessions.entries.iterator()
+        while (it.hasNext()) {
+            val entry = it.next()
+            if (nowMs >= entry.value.expiresAtMs) {
+                it.remove()
+            }
+        }
+    }
+
+    private fun createWebPairSession(): WebPairSession {
+        val now = System.currentTimeMillis()
+        pruneExpiredWebPairSessions(now)
+        while (webPairSessions.size >= MAX_WEB_PAIR_SESSIONS) {
+            val oldest = webPairSessions.values.minByOrNull { it.createdAtMs } ?: break
+            webPairSessions.remove(oldest.sessionId)
+        }
+        val idBytes = ByteArray(16)
+        secureRandom.nextBytes(idBytes)
+        val sessionId = idBytes.joinToString("") { "%02x".format(it) }
+        val session = WebPairSession(
+            sessionId = sessionId,
+            createdAtMs = now,
+            expiresAtMs = now + WEB_PAIR_TTL_MS
+        )
+        webPairSessions[sessionId] = session
+        return session
+    }
+
+    private fun parseQueryParam(query: String, key: String): String? {
+        if (query.isBlank()) return null
+        for (pair in query.split("&")) {
+            val eq = pair.indexOf('=')
+            if (eq <= 0) continue
+            val k = pair.substring(0, eq)
+            if (k == key) {
+                return try {
+                    URLDecoder.decode(pair.substring(eq + 1), "UTF-8")
+                } catch (_: Exception) {
+                    pair.substring(eq + 1)
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Validates a browser-displayed reverse pairing QR (`NNPAIR1|<sessionId>|<secretHex>`),
+     * encrypts the vault recovery phrase + LAN auth token + fingerprint with AES-256-GCM using
+     * SHA-256("netnot-wpair-v1:" + secretHex), and marks the ephemeral session as APPROVED.
+     */
+    fun approveWebPairingFromQr(qrContent: String, recoveryPhrase: String): Result<String> {
+        return runCatching {
+            val trimmed = qrContent.trim()
+            val parts = trimmed.split("|")
+            require(parts.size == 3 && parts[0] == WEB_PAIR_PREFIX) {
+                "Geçersiz NetNot Web QR kodu"
+            }
+            val sessionId = parts[1].trim().lowercase()
+            val secretHex = parts[2].trim().lowercase()
+            require(HEX_32_REGEX.matches(sessionId) && HEX_64_REGEX.matches(secretHex)) {
+                "QR eşleştirme bilgileri geçersiz"
+            }
+
+            val now = System.currentTimeMillis()
+            pruneExpiredWebPairSessions(now)
+            val session = webPairSessions[sessionId]
+                ?: error("QR kodun süresi doldu. Tarayıcıda 'Yeni QR Üret'e dokunun.")
+            if (now >= session.expiresAtMs) {
+                webPairSessions.remove(sessionId)
+                error("QR kodun süresi doldu. Tarayıcıda 'Yeni QR Üret'e dokunun.")
+            }
+            if (session.status != "PENDING") {
+                error("Bu QR kod zaten kullanıldı.")
+            }
+
+            val cleanPhrase = recoveryPhrase.trim()
+            require(cleanPhrase.isNotEmpty()) { "Kasa kilitli: kurtarma anahtarı hazır değil" }
+
+            val fingerprint = repository.crypto.getVaultFingerprint()
+            val token = getLanAuthToken()
+            val payloadJson = JSONObject().apply {
+                put("phrase", cleanPhrase)
+                put("token", token)
+                put("fingerprint", fingerprint)
+            }.toString()
+
+            val keyBytes = MessageDigest.getInstance("SHA-256")
+                .digest("netnot-wpair-v1:$secretHex".toByteArray(Charsets.UTF_8))
+            val iv = ByteArray(12)
+            secureRandom.nextBytes(iv)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, iv))
+            val ciphertextWithTag = cipher.doFinal(payloadJson.toByteArray(Charsets.UTF_8))
+            val combined = ByteArray(iv.size + ciphertextWithTag.size)
+            System.arraycopy(iv, 0, combined, 0, iv.size)
+            System.arraycopy(ciphertextWithTag, 0, combined, iv.size, ciphertextWithTag.size)
+            val encryptedBundle = Base64.encodeToString(combined, Base64.NO_WRAP)
+
+            synchronized(session) {
+                if (session.status != "PENDING" || System.currentTimeMillis() >= session.expiresAtMs) {
+                    webPairSessions.remove(sessionId)
+                    error("QR kodun süresi doldu veya zaten kullanıldı.")
+                }
+                session.encryptedBundle = encryptedBundle
+                session.status = "APPROVED"
+            }
+            sessionId
+        }
     }
 
     fun getLanAuthToken(): String = computeLanAuthToken(repository.crypto.getVaultFingerprint())
@@ -258,6 +393,7 @@ class P2pLanSyncManager(
         stopMdns()
         releaseMulticastLock()
         LanServerForegroundService.stop(context)
+        webPairSessions.clear()
         serverJob?.cancel()
         serverJob = null
         try {
@@ -520,7 +656,9 @@ class P2pLanSyncManager(
             val requestLine = lines.firstOrNull().orEmpty()
             val parts = requestLine.split(" ")
             val method = parts.getOrNull(0) ?: "GET"
-            val path = parts.getOrNull(1)?.substringBefore("?") ?: "/"
+            val rawTarget = parts.getOrNull(1) ?: "/"
+            val path = rawTarget.substringBefore("?")
+            val query = rawTarget.substringAfter("?", "")
 
             val headers = mutableMapOf<String, String>()
             for (i in 1 until lines.size) {
@@ -584,6 +722,64 @@ class P2pLanSyncManager(
             }
 
             when {
+                method == "POST" && path == "/api/v1/web-pair/init" -> {
+                    if (!_state.value.webUiEnabled) {
+                        writeHttpResponse(
+                            output,
+                            "403 Forbidden",
+                            "application/json; charset=utf-8",
+                            """{"error":"web_ui_disabled"}""",
+                            allowedOrigin
+                        )
+                    } else {
+                        val session = createWebPairSession()
+                        val resp = JSONObject().apply {
+                            put("sessionId", session.sessionId)
+                            put("expiresInSec", WEB_PAIR_TTL_SEC)
+                        }.toString()
+                        writeHttpResponse(output, "200 OK", "application/json; charset=utf-8", resp, allowedOrigin)
+                    }
+                }
+
+                method == "GET" && path == "/api/v1/web-pair/status" -> {
+                    if (!_state.value.webUiEnabled) {
+                        writeHttpResponse(
+                            output,
+                            "403 Forbidden",
+                            "application/json; charset=utf-8",
+                            """{"error":"web_ui_disabled"}""",
+                            allowedOrigin
+                        )
+                    } else {
+                        val now = System.currentTimeMillis()
+                        pruneExpiredWebPairSessions(now)
+                        val sessionId = parseQueryParam(query, "s")?.trim()?.lowercase()
+                        val resp = if (sessionId.isNullOrBlank() || !HEX_32_REGEX.matches(sessionId)) {
+                            JSONObject().apply { put("status", "EXPIRED") }.toString()
+                        } else {
+                            val session = webPairSessions[sessionId]
+                            if (session == null || now >= session.expiresAtMs) {
+                                webPairSessions.remove(sessionId)
+                                JSONObject().apply { put("status", "EXPIRED") }.toString()
+                            } else if (session.status == "APPROVED") {
+                                val consumed = webPairSessions.remove(sessionId)
+                                val bundle = consumed?.encryptedBundle
+                                if (consumed != null && !bundle.isNullOrBlank() && now < consumed.expiresAtMs) {
+                                    JSONObject().apply {
+                                        put("status", "APPROVED")
+                                        put("encryptedBundle", bundle)
+                                    }.toString()
+                                } else {
+                                    JSONObject().apply { put("status", "EXPIRED") }.toString()
+                                }
+                            } else {
+                                JSONObject().apply { put("status", "PENDING") }.toString()
+                            }
+                        }
+                        writeHttpResponse(output, "200 OK", "application/json; charset=utf-8", resp, allowedOrigin)
+                    }
+                }
+
                 method == "GET" && path == "/api/v1/info" -> {
                     val resp = JSONObject().apply {
                         put("app", "NetNot")

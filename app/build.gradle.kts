@@ -128,6 +128,7 @@ dependencies {
   implementation(libs.mlkit.text.recognition)
   implementation(libs.mlkit.image.labeling)
   implementation(libs.zxing.core)
+  implementation(libs.play.services.code.scanner)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

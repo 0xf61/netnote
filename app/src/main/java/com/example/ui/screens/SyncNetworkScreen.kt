@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -27,10 +28,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -69,6 +73,9 @@ import com.example.sync.QrCodeGenerator
 import com.example.ui.theme.FiraCodeFontFamily
 import com.example.ui.theme.NetNotOrange
 import com.example.ui.theme.PhosphorGreen
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,6 +94,7 @@ fun SyncNetworkScreen(
     onToggleManualDiscovery: () -> Unit,
     onManualPeerSync: (host: String, port: Int) -> Unit,
     onRemovePeer: (host: String, port: Int) -> Unit,
+    onScanWebPairQr: (String) -> Unit = {},
     onCopyMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -94,6 +102,7 @@ fun SyncNetworkScreen(
     val clipboard = LocalClipboardManager.current
     var manualHost by remember { mutableStateOf("") }
     var manualPort by remember { mutableStateOf(settings.syncPort.toString()) }
+    var showLegacyQrAndLink by remember { mutableStateOf(false) }
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.forLanguageTag("tr")) }
 
     val notifPermLauncher = rememberLauncherForActivityResult(
@@ -117,10 +126,33 @@ fun SyncNetworkScreen(
             webUiBaseUrl
         }
     }
-    val qrBitmap = remember(webUiQrLoginUrl, settings.lanWebUiEnabled, syncState.serverRunning) {
-        if (settings.lanWebUiEnabled && syncState.serverRunning) {
+    val qrBitmap = remember(webUiQrLoginUrl, settings.lanWebUiEnabled, syncState.serverRunning, showLegacyQrAndLink) {
+        if (showLegacyQrAndLink && settings.lanWebUiEnabled && syncState.serverRunning) {
             QrCodeGenerator.generateBitmap(webUiQrLoginUrl, 480)
         } else null
+    }
+    val launchWebQrScanner: () -> Unit = {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+        runCatching {
+            GmsBarcodeScanning.getClient(context, options)
+                .startScan()
+                .addOnSuccessListener { barcode ->
+                    val raw = barcode.rawValue
+                    if (!raw.isNullOrBlank()) {
+                        onScanWebPairQr(raw)
+                    } else {
+                        onCopyMessage("QR içerik okunamadı")
+                    }
+                }
+                .addOnFailureListener { err ->
+                    onCopyMessage("QR tarayıcı başlatılamadı: ${err.localizedMessage ?: "Play Hizmetleri gerekli"}")
+                }
+        }.onFailure { err ->
+            onCopyMessage("QR tarayıcı açılamadı: ${err.localizedMessage ?: "Desteklenmiyor"}")
+        }
     }
 
     // Calm traffic-light dot: green when reachable/ready, orange when a paired peer is unreachable, muted when offline
@@ -345,30 +377,7 @@ fun SyncNetworkScreen(
                                     )
                                 }
 
-                                // Scannable QR Code for Instant 1-Tap Login (#key stays client-side!)
-                                if (qrBitmap != null) {
-                                    Surface(
-                                        modifier = Modifier.testTag("lan_webui_qr_card"),
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = Color.White
-                                    ) {
-                                        Image(
-                                            bitmap = qrBitmap.asImageBitmap(),
-                                            contentDescription = "LAN HTTPS Web UI QR Giriş Kodu",
-                                            modifier = Modifier
-                                                .padding(12.dp)
-                                                .size(188.dp)
-                                        )
-                                    }
-                                    Text(
-                                        text = "QR kodu taratın veya linki açın — anahtar #hash içinde yalnızca tarayıcıda kalır. İlk açılışta yerel HTTPS sertifikasını onaylayın.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-
-                                // Base HTTPS Address row
+                                // Base HTTPS Address row (open once on PC browser)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -397,37 +406,131 @@ fun SyncNetworkScreen(
                                     }
                                 }
 
-                                // Prominent 1-Tap Direct Login Link Copy Button (#key=...)
+                                // Primary action: WhatsApp Web-style reverse QR scan
                                 Surface(
-                                    onClick = {
-                                        clipboard.setText(AnnotatedString(webUiQrLoginUrl))
-                                        onCopyMessage("Tek tıkla giriş linki (#key) kopyalandı")
-                                    },
+                                    onClick = launchWebQrScanner,
+                                    enabled = syncState.serverRunning,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .testTag("btn_copy_qr_login_link"),
+                                        .testTag("btn_scan_web_pair_qr"),
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = if (syncState.serverRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
-                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            .padding(horizontal = 14.dp, vertical = 11.dp),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.Link,
-                                            contentDescription = "Tek Tıkla Giriş Linki",
-                                            tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(17.dp)
+                                            imageVector = Icons.Filled.QrCodeScanner,
+                                            contentDescription = "Web QR Tara",
+                                            tint = if (syncState.serverRunning) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
                                         )
-                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Spacer(modifier = Modifier.size(8.dp))
                                         Text(
-                                            text = "Tek Tıkla Giriş Linkini Kopyala",
+                                            text = "Web QR Tara (Bilgisayar Bağla)",
                                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                            color = MaterialTheme.colorScheme.onPrimary
+                                            color = if (syncState.serverRunning) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                    }
+                                }
+
+                                Text(
+                                    text = "Bilgisayarınızda yukarıdaki adresi açın, ekrandaki QR kodu okutun — kasa anında açılır.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+
+                                // Collapsed legacy toggle (old static QR + 1-tap #key link)
+                                Surface(
+                                    onClick = { showLegacyQrAndLink = !showLegacyQrAndLink },
+                                    modifier = Modifier.testTag("btn_toggle_legacy_qr"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color.Transparent
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "Link / eski QR göster",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Icon(
+                                            imageVector = if (showLegacyQrAndLink) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+
+                                AnimatedVisibility(visible = showLegacyQrAndLink) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        if (qrBitmap != null) {
+                                            Surface(
+                                                modifier = Modifier.testTag("lan_webui_qr_card"),
+                                                shape = RoundedCornerShape(16.dp),
+                                                color = Color.White
+                                            ) {
+                                                Image(
+                                                    bitmap = qrBitmap.asImageBitmap(),
+                                                    contentDescription = "LAN HTTPS Web UI QR Giriş Kodu",
+                                                    modifier = Modifier
+                                                        .padding(12.dp)
+                                                        .size(188.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = "Anahtar #hash içinde yalnızca tarayıcıda kalır. İlk açılışta yerel HTTPS sertifikasını onaylayın.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+
+                                        Surface(
+                                            onClick = {
+                                                clipboard.setText(AnnotatedString(webUiQrLoginUrl))
+                                                onCopyMessage("Tek tıkla giriş linki (#key) kopyalandı")
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("btn_copy_qr_login_link"),
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surfaceVariant
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Link,
+                                                    contentDescription = "Tek Tıkla Giriş Linki",
+                                                    tint = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.size(17.dp)
+                                                )
+                                                Spacer(modifier = Modifier.size(6.dp))
+                                                Text(
+                                                    text = "Tek Tıkla Giriş Linkini Kopyala",
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

@@ -1029,6 +1029,16 @@ class NetNotViewModel(application: Application) : AndroidViewModel(application) 
         showMessage("Cihaz listeden kaldırıldı")
     }
 
+    fun approveWebPairingQr(rawQrValue: String) {
+        val phrase = _recoveryPhrase.value
+        val result = syncManager.approveWebPairingFromQr(rawQrValue, phrase)
+        result.onSuccess {
+            showMessage("Bilgisayar bağlandı ve kasa açıldı")
+        }.onFailure { err ->
+            showMessage(err.message ?: "QR eşleştirme başarısız")
+        }
+    }
+
     fun exportEncryptedBackupToUri(uri: Uri) {
         viewModelScope.launch {
             runCatching {

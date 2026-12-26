@@ -137,6 +137,71 @@ object LanWebUiTemplate {
   }
   .status-line.err { color: var(--danger); }
   .status-line.ok { color: var(--green); }
+  .qr-pair-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+  .qr-frame {
+    width: 240px;
+    height: 240px;
+    background: #ffffff;
+    border-radius: 18px;
+    padding: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  }
+  .qr-frame svg {
+    width: 216px;
+    height: 216px;
+    display: block;
+  }
+  .qr-placeholder {
+    color: #5a5a64;
+    font-size: 12.5px;
+    text-align: center;
+    padding: 12px;
+  }
+  .btn-secondary {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 9px 16px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .btn-secondary:hover { background: var(--hover); border-color: var(--dim); }
+  .btn-secondary:disabled { opacity: 0.5; cursor: wait; }
+  .manual-divider {
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    display: flex;
+    justify-content: center;
+  }
+  .manual-toggle {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 8px;
+  }
+  .manual-toggle:hover { color: var(--ink); background: var(--hover); }
+  .manual-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
 
   /* ===== Workspace (Simple Notesnook 3-Pane) ===== */
   .app {
@@ -607,10 +672,22 @@ object LanWebUiTemplate {
       <div class="brand"><span class="dot"></span>NetNot</div>
       <span class="alias-pill">$safeAlias</span>
     </div>
-    <p class="unlock-sub">QR kod / tek tıkla linkle otomatik açılır. Manuel giriş için 12 kelimelik kurtarma anahtarını gir.</p>
-    <textarea id="phraseInput" class="phrase-input" rows="3" placeholder="12 kelime (opsiyonel manuel giriş)..." onkeydown="if(event.key==='Enter'){event.preventDefault();unlockVault();}"></textarea>
-    <button class="btn-primary" id="unlockBtn" onclick="unlockVault()">Kilidi Aç</button>
-    <div class="status-line" id="unlockStatus"></div>
+    <div class="qr-pair-box">
+      <div class="qr-frame" id="qrBox">
+        <span class="qr-placeholder">QR hazırlanıyor...</span>
+      </div>
+      <p class="unlock-sub" style="text-align:center;">Telefonunuzdaki NetNot → Eşitleme → &quot;Web QR Tara&quot; ile okutun</p>
+      <div class="status-line" id="pairStatus" style="text-align:center;"></div>
+      <button class="btn-secondary" id="regenQrBtn" type="button" onclick="startWebPairSession()">Yeni QR Üret</button>
+    </div>
+    <div class="manual-divider">
+      <button class="manual-toggle" type="button" id="manualToggleBtn" onclick="toggleManualUnlock()">12 kelime ile manuel aç ▾</button>
+    </div>
+    <div class="manual-section hidden" id="manualSection">
+      <textarea id="phraseInput" class="phrase-input" rows="3" placeholder="12 kelime (manuel giriş)..." onkeydown="if(event.key==='Enter'){event.preventDefault();unlockVault();}"></textarea>
+      <button class="btn-primary" id="unlockBtn" onclick="unlockVault()">Kilidi Aç</button>
+      <div class="status-line" id="unlockStatus"></div>
+    </div>
   </div>
 </div>
 
@@ -721,8 +798,12 @@ object LanWebUiTemplate {
 
 <script>
 window.onerror = function(msg) {
-  var el = document.getElementById("unlockStatus");
-  if (el) { el.className = "status-line err"; el.textContent = "Hata: " + msg; }
+  var pairEl = document.getElementById("pairStatus");
+  var manualSec = document.getElementById("manualSection");
+  var target = (manualSec && !manualSec.classList.contains("hidden"))
+    ? document.getElementById("unlockStatus")
+    : (pairEl || document.getElementById("unlockStatus"));
+  if (target) { target.className = "status-line err"; target.textContent = "Hata: " + msg; }
 };
 const EXPECTED_FP = "$safeFp".toUpperCase();
 const PBKDF2_SALT = "netnot-vault-e2e-v1";
@@ -744,6 +825,10 @@ let pendingPasteFile = null;
 let pendingPastePreviewUrl = null;
 let dragDepthCounter = 0;
 let attachmentRenderSeq = 0;
+let pairPollTimer = null;
+let pairExpireTimer = null;
+let currentPairSessionId = "";
+let currentPairSecretHex = "";
 const attachmentObjectUrlCache = new Map();
 const SAFE_ATTACHMENT_RE = /^[a-zA-Z0-9._-]+$/;
 
@@ -1145,11 +1230,468 @@ async function importDirectRawKey(keyBytes) {
 }
 
 async function openUnlockedWorkspace() {
+  stopWebPairPolling();
   document.getElementById("unlockCard").classList.add("hidden");
   document.getElementById("vaultArea").classList.remove("hidden");
   await refreshBlobs();
   if (decodedItems.length > 0 && !editingItemId) {
     loadItemIntoEditor(decodedItems[0], false);
+  }
+}
+
+/* ===== Zero-Dependency Pure-JS QR Code SVG Encoder (ISO/IEC 18004, Byte, ECC-L, V1..V10) ===== */
+const QR_GF_EXP = new Uint8Array(512);
+const QR_GF_LOG = new Uint8Array(256);
+(function initQrGf() {
+  let x = 1;
+  for (let i = 0; i < 255; i++) {
+    QR_GF_EXP[i] = x;
+    QR_GF_LOG[x] = i;
+    x <<= 1;
+    if (x & 0x100) x ^= 0x11d;
+  }
+  for (let i = 255; i < 512; i++) QR_GF_EXP[i] = QR_GF_EXP[i - 255];
+})();
+
+function qrGfMul(a, b) {
+  return (a === 0 || b === 0) ? 0 : QR_GF_EXP[QR_GF_LOG[a] + QR_GF_LOG[b]];
+}
+
+function qrRsGenPoly(deg) {
+  let poly = [1];
+  for (let i = 0; i < deg; i++) {
+    const next = new Array(poly.length + 1).fill(0);
+    const root = QR_GF_EXP[i];
+    for (let j = 0; j < poly.length; j++) {
+      next[j] ^= poly[j];
+      next[j + 1] ^= qrGfMul(poly[j], root);
+    }
+    poly = next;
+  }
+  return poly;
+}
+
+function qrRsEncode(data, ecLen) {
+  const gen = qrRsGenPoly(ecLen);
+  const rem = new Uint8Array(ecLen);
+  for (let i = 0; i < data.length; i++) {
+    const factor = data[i] ^ rem[0];
+    rem.copyWithin(0, 1);
+    rem[ecLen - 1] = 0;
+    for (let j = 0; j < ecLen; j++) {
+      rem[j] ^= qrGfMul(gen[j + 1], factor);
+    }
+  }
+  return rem;
+}
+
+const QR_VER_L = [
+  null,
+  [1,  17,  7, 1,  19, 0,  0, []],
+  [2,  32, 10, 1,  34, 0,  0, [6, 18]],
+  [3,  53, 15, 1,  55, 0,  0, [6, 22]],
+  [4,  78, 20, 1,  80, 0,  0, [6, 26]],
+  [5, 106, 26, 1, 108, 0,  0, [6, 30]],
+  [6, 134, 18, 2,  68, 0,  0, [6, 34]],
+  [7, 154, 20, 2,  78, 0,  0, [6, 22, 38]],
+  [8, 192, 24, 2,  97, 0,  0, [6, 24, 42]],
+  [9, 230, 30, 2, 116, 0,  0, [6, 26, 46]],
+  [10,271, 18, 2,  68, 2, 69, [6, 28, 50]]
+];
+
+function qrFormatBitsL(mask) {
+  const data = (1 << 3) | mask;
+  let d = data << 10;
+  for (let i = 4; i >= 0; i--) {
+    if (d & (1 << (i + 10))) d ^= 0x537 << i;
+  }
+  return ((data << 10) | d) ^ 0x5412;
+}
+
+function qrVersionBits(v) {
+  let d = v << 12;
+  for (let i = 5; i >= 0; i--) {
+    if (d & (1 << (i + 12))) d ^= 0x1f25 << i;
+  }
+  return (v << 12) | d;
+}
+
+function qrEncodeBytesToMatrix(text) {
+  const bytes = utf8Bytes(text);
+  let spec = null;
+  for (let v = 1; v < QR_VER_L.length; v++) {
+    if (bytes.length <= QR_VER_L[v][1]) { spec = QR_VER_L[v]; break; }
+  }
+  if (!spec) throw new Error("QR veri kapasitesi aşıldı: " + bytes.length + " byte");
+
+  const ver = spec[0], ecLen = spec[2], g1B = spec[3], g1D = spec[4], g2B = spec[5], g2D = spec[6], align = spec[7];
+  const totalData = g1B * g1D + g2B * g2D;
+  const size = 17 + 4 * ver;
+
+  const bits = [];
+  const pushBits = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+  pushBits(4, 4);
+  pushBits(bytes.length, ver <= 9 ? 8 : 16);
+  for (let i = 0; i < bytes.length; i++) pushBits(bytes[i], 8);
+  const maxBits = totalData * 8;
+  for (let i = 0; i < 4 && bits.length < maxBits; i++) bits.push(0);
+  while (bits.length % 8 !== 0) bits.push(0);
+
+  const dataBytes = new Uint8Array(totalData);
+  const byteCount = bits.length / 8;
+  for (let i = 0; i < byteCount; i++) {
+    let b = 0;
+    for (let j = 0; j < 8; j++) b = (b << 1) | bits[i * 8 + j];
+    dataBytes[i] = b;
+  }
+  const pads = [0xec, 0x11];
+  for (let i = byteCount, p = 0; i < totalData; i++, p ^= 1) dataBytes[i] = pads[p];
+
+  const blocks = [];
+  let off = 0;
+  for (let i = 0; i < g1B; i++) {
+    const d = dataBytes.subarray(off, off + g1D); off += g1D;
+    blocks.push({ d, e: qrRsEncode(d, ecLen) });
+  }
+  for (let i = 0; i < g2B; i++) {
+    const d = dataBytes.subarray(off, off + g2D); off += g2D;
+    blocks.push({ d, e: qrRsEncode(d, ecLen) });
+  }
+  const codewords = [];
+  const maxD = Math.max(g1D, g2D);
+  for (let i = 0; i < maxD; i++) {
+    for (let b = 0; b < blocks.length; b++) if (i < blocks[b].d.length) codewords.push(blocks[b].d[i]);
+  }
+  for (let i = 0; i < ecLen; i++) {
+    for (let b = 0; b < blocks.length; b++) codewords.push(blocks[b].e[i]);
+  }
+
+  const mod = [];
+  const fn = [];
+  for (let r = 0; r < size; r++) {
+    mod.push(new Uint8Array(size));
+    fn.push(new Uint8Array(size));
+  }
+  const setFn = (r, c, v) => { if (r >= 0 && r < size && c >= 0 && c < size) { fn[r][c] = 1; mod[r][c] = v ? 1 : 0; } };
+
+  const drawFinder = (tr, tc) => {
+    for (let dr = -1; dr <= 7; dr++) {
+      for (let dc = -1; dc <= 7; dc++) {
+        const r = tr + dr, c = tc + dc;
+        if (r < 0 || r >= size || c < 0 || c >= size) continue;
+        const inOuter = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+        const dark = inOuter && (
+          dr === 0 || dr === 6 || dc === 0 || dc === 6 ||
+          (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4)
+        );
+        setFn(r, c, dark ? 1 : 0);
+      }
+    }
+  };
+  drawFinder(0, 0);
+  drawFinder(0, size - 7);
+  drawFinder(size - 7, 0);
+
+  for (let i = 8; i < size - 8; i++) {
+    const dark = (i % 2 === 0) ? 1 : 0;
+    setFn(6, i, dark);
+    setFn(i, 6, dark);
+  }
+
+  for (let ai = 0; ai < align.length; ai++) {
+    for (let aj = 0; aj < align.length; aj++) {
+      const ar = align[ai], ac = align[aj];
+      if ((ar <= 8 && ac <= 8) || (ar <= 8 && ac >= size - 8) || (ar >= size - 8 && ac <= 8)) continue;
+      for (let dr = -2; dr <= 2; dr++) {
+        for (let dc = -2; dc <= 2; dc++) {
+          const dark = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
+          setFn(ar + dr, ac + dc, dark ? 1 : 0);
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i <= 8; i++) {
+    if (!fn[8][i]) setFn(8, i, 0);
+    if (!fn[i][8]) setFn(i, 8, 0);
+  }
+  for (let i = size - 8; i < size; i++) {
+    if (!fn[8][i]) setFn(8, i, 0);
+    if (!fn[i][8]) setFn(i, 8, 0);
+  }
+  setFn(size - 8, 8, 1);
+
+  if (ver >= 7) {
+    const vbits = qrVersionBits(ver);
+    for (let k = 0; k < 18; k++) {
+      const bit = (vbits >>> k) & 1;
+      const r = Math.floor(k / 3);
+      const c = size - 11 + (k % 3);
+      setFn(r, c, bit);
+      setFn(c, r, bit);
+    }
+  }
+
+  let bitIdx = 0;
+  const totalBits = codewords.length * 8;
+  let upward = true;
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let step = 0; step < size; step++) {
+      const r = upward ? (size - 1 - step) : step;
+      for (let j = 0; j < 2; j++) {
+        const c = right - j;
+        if (fn[r][c]) continue;
+        let bit = 0;
+        if (bitIdx < totalBits) {
+          bit = (codewords[bitIdx >> 3] >>> (7 - (bitIdx & 7))) & 1;
+          bitIdx++;
+        }
+        mod[r][c] = bit;
+      }
+    }
+    upward = !upward;
+  }
+
+  const applyMask = (src, mask) => {
+    const out = src.map(row => new Uint8Array(row));
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        if (fn[r][c]) continue;
+        let inv = false;
+        switch (mask) {
+          case 0: inv = ((r + c) % 2) === 0; break;
+          case 1: inv = (r % 2) === 0; break;
+          case 2: inv = (c % 3) === 0; break;
+          case 3: inv = ((r + c) % 3) === 0; break;
+          case 4: inv = ((Math.floor(r / 2) + Math.floor(c / 3)) % 2) === 0; break;
+          case 5: inv = (((r * c) % 2) + ((r * c) % 3)) === 0; break;
+          case 6: inv = ((((r * c) % 2) + ((r * c) % 3)) % 2) === 0; break;
+          case 7: inv = ((((r + c) % 2) + ((r * c) % 3)) % 2) === 0; break;
+        }
+        if (inv) out[r][c] ^= 1;
+      }
+    }
+    const fmt = qrFormatBitsL(mask);
+    for (let i = 0; i <= 5; i++) out[8][i] = (fmt >>> (14 - i)) & 1;
+    out[8][7] = (fmt >>> 8) & 1;
+    out[8][8] = (fmt >>> 7) & 1;
+    out[7][8] = (fmt >>> 6) & 1;
+    for (let i = 0; i <= 5; i++) out[5 - i][8] = (fmt >>> (5 - i)) & 1;
+    for (let i = 0; i <= 6; i++) out[size - 1 - i][8] = (fmt >>> (14 - i)) & 1;
+    for (let i = 0; i <= 7; i++) out[8][size - 8 + i] = (fmt >>> (7 - i)) & 1;
+    return out;
+  };
+
+  const penaltyScore = (m) => {
+    let score = 0;
+    for (let r = 0; r < size; r++) {
+      let run = 1;
+      for (let c = 1; c < size; c++) {
+        if (m[r][c] === m[r][c - 1]) {
+          run++;
+          if (run === 5) score += 3; else if (run > 5) score += 1;
+        } else run = 1;
+      }
+    }
+    for (let c = 0; c < size; c++) {
+      let run = 1;
+      for (let r = 1; r < size; r++) {
+        if (m[r][c] === m[r - 1][c]) {
+          run++;
+          if (run === 5) score += 3; else if (run > 5) score += 1;
+        } else run = 1;
+      }
+    }
+    for (let r = 0; r < size - 1; r++) {
+      for (let c = 0; c < size - 1; c++) {
+        const v = m[r][c];
+        if (v === m[r][c + 1] && v === m[r + 1][c] && v === m[r + 1][c + 1]) score += 3;
+      }
+    }
+    const pat1 = [1,0,1,1,1,0,1,0,0,0,0];
+    const pat2 = [0,0,0,0,1,0,1,1,1,0,1];
+    const matchAt = (arr, start, pat) => {
+      for (let k = 0; k < 11; k++) if (arr[start + k] !== pat[k]) return false;
+      return true;
+    };
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c <= size - 11; c++) {
+        if (matchAt(m[r], c, pat1) || matchAt(m[r], c, pat2)) score += 40;
+      }
+    }
+    const colArr = new Uint8Array(size);
+    for (let c = 0; c < size; c++) {
+      for (let r = 0; r < size; r++) colArr[r] = m[r][c];
+      for (let r = 0; r <= size - 11; r++) {
+        if (matchAt(colArr, r, pat1) || matchAt(colArr, r, pat2)) score += 40;
+      }
+    }
+    let dark = 0;
+    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) dark += m[r][c];
+    const pct = (dark * 100) / (size * size);
+    score += Math.floor(Math.abs(pct - 50) / 5) * 10;
+    return score;
+  };
+
+  let bestMat = null, bestScore = Infinity;
+  for (let mask = 0; mask < 8; mask++) {
+    const candidate = applyMask(mod, mask);
+    const s = penaltyScore(candidate);
+    if (s < bestScore) { bestScore = s; bestMat = candidate; }
+  }
+  return { version: ver, size, matrix: bestMat };
+}
+
+function qrMatrixToSvg(qr, quiet) {
+  const q = quiet || 4;
+  const dim = qr.size + q * 2;
+  let path = "";
+  for (let r = 0; r < qr.size; r++) {
+    for (let c = 0; c < qr.size; c++) {
+      if (qr.matrix[r][c]) {
+        path += "M" + (c + q) + "," + (r + q) + "h1v1h-1z";
+      }
+    }
+  }
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + dim + ' ' + dim + '" width="216" height="216" shape-rendering="crispEdges"><rect width="' + dim + '" height="' + dim + '" fill="#ffffff"/><path d="' + path + '" fill="#000000"/></svg>';
+}
+
+/* ===== WhatsApp Web-Style Reverse QR Pairing ===== */
+function stopWebPairPolling() {
+  if (pairPollTimer) { clearInterval(pairPollTimer); pairPollTimer = null; }
+  if (pairExpireTimer) { clearTimeout(pairExpireTimer); pairExpireTimer = null; }
+}
+
+function toggleManualUnlock() {
+  const sec = document.getElementById("manualSection");
+  const btn = document.getElementById("manualToggleBtn");
+  if (!sec || !btn) return;
+  const isHidden = sec.classList.toggle("hidden");
+  btn.textContent = isHidden ? "12 kelime ile manuel aç ▾" : "12 kelime ile manuel aç ▴";
+}
+
+async function decryptWebPairBundle(encryptedBundle, secretHex) {
+  const keyInput = utf8Bytes("netnot-wpair-v1:" + secretHex);
+  const combined = b64ToBytes(encryptedBundle);
+  if (combined.length <= 28) throw new Error("Geçersiz eşleştirme paketi");
+  const iv = combined.subarray(0, 12);
+  const cipher = combined.subarray(12);
+  let plainBytes = null;
+  if (useSubtle) {
+    try {
+      const keyHash = new Uint8Array(await crypto.subtle.digest("SHA-256", keyInput));
+      const aesKey = await crypto.subtle.importKey("raw", keyHash, { name: "AES-GCM" }, false, ["decrypt"]);
+      plainBytes = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, aesKey, cipher));
+    } catch (_) {
+      const keyHash = sha256(keyInput);
+      plainBytes = aesGcmDecryptPureJs(keyHash, iv, cipher);
+    }
+  } else {
+    const keyHash = sha256(keyInput);
+    plainBytes = aesGcmDecryptPureJs(keyHash, iv, cipher);
+  }
+  if (!plainBytes) throw new Error("Eşleştirme paketi çözülemedi");
+  return JSON.parse(bytesToUtf8(plainBytes));
+}
+
+async function startWebPairSession() {
+  stopWebPairPolling();
+  const qrBox = document.getElementById("qrBox");
+  const pairStatus = document.getElementById("pairStatus");
+  const regenBtn = document.getElementById("regenQrBtn");
+  if (!qrBox || !pairStatus) return;
+
+  if (regenBtn) regenBtn.disabled = true;
+  pairStatus.className = "status-line";
+  pairStatus.textContent = "QR oturumu başlatılıyor...";
+  qrBox.innerHTML = '<span class="qr-placeholder">QR hazırlanıyor...</span>';
+
+  try {
+    const secretHex = bytesToHexLower(randBytes(32));
+    const res = await fetch("/api/v1/web-pair/init", { method: "POST" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const initJson = await res.json();
+    const sessionId = String(initJson.sessionId || "").trim().toLowerCase();
+    const expiresInSec = Number(initJson.expiresInSec || 120);
+    if (!sessionId) throw new Error("Oturum alınamadı");
+
+    currentPairSessionId = sessionId;
+    currentPairSecretHex = secretHex;
+
+    const qrContent = "NNPAIR1|" + sessionId + "|" + secretHex;
+    const qrMatrix = qrEncodeBytesToMatrix(qrContent);
+    qrBox.innerHTML = qrMatrixToSvg(qrMatrix, 4);
+    pairStatus.className = "status-line";
+    pairStatus.textContent = "Tarama bekleniyor (" + expiresInSec + " sn)";
+    if (regenBtn) regenBtn.disabled = false;
+
+    const activeSessionId = sessionId;
+    const activeSecretHex = secretHex;
+
+    pairExpireTimer = setTimeout(() => {
+      if (currentPairSessionId === activeSessionId) {
+        stopWebPairPolling();
+        pairStatus.className = "status-line err";
+        pairStatus.textContent = "QR süresi doldu. Yeni QR üretin.";
+      }
+    }, expiresInSec * 1000);
+
+    pairPollTimer = setInterval(async () => {
+      if (currentPairSessionId !== activeSessionId) {
+        stopWebPairPolling();
+        return;
+      }
+      try {
+        const pollRes = await fetch("/api/v1/web-pair/status?s=" + encodeURIComponent(activeSessionId), { cache: "no-store" });
+        if (!pollRes.ok) return;
+        const data = await pollRes.json();
+        if (data.status === "EXPIRED") {
+          stopWebPairPolling();
+          pairStatus.className = "status-line err";
+          pairStatus.textContent = "QR süresi doldu. Yeni QR üretin.";
+          return;
+        }
+        if (data.status === "APPROVED" && data.encryptedBundle) {
+          stopWebPairPolling();
+          pairStatus.className = "status-line ok";
+          pairStatus.textContent = "Onaylandı, kasa açılıyor...";
+          const bundle = await decryptWebPairBundle(data.encryptedBundle, activeSecretHex);
+          const phrase = normPhrase(String(bundle.phrase || ""));
+          if (!phrase || phrase.split(" ").filter(Boolean).length !== 12) {
+            throw new Error("Geçersiz kurtarma anahtarı");
+          }
+          if (bundle.token) {
+            lanAuthToken = String(bundle.token);
+          }
+          const derivedFp = await deriveMasterKey(phrase, pct => {
+            pairStatus.textContent = "Kasa açılıyor (%" + pct + ")...";
+          });
+          const expectedFromBundle = String(bundle.fingerprint || "").trim().toUpperCase();
+          if (expectedFromBundle && derivedFp !== expectedFromBundle) {
+            throw new Error("Kasa parmak izi uyuşmadı");
+          }
+          if (EXPECTED_FP && EXPECTED_FP !== "LOCKED" && derivedFp !== EXPECTED_FP) {
+            throw new Error("Kasa anahtarı uyuşmadı");
+          }
+          if (!lanAuthToken) {
+            lanAuthToken = await deriveLanAuthToken(derivedFp || expectedFromBundle || EXPECTED_FP);
+          }
+          pairStatus.className = "status-line ok";
+          pairStatus.textContent = "Kasa açıldı";
+          await openUnlockedWorkspace();
+        }
+      } catch (err) {
+        stopWebPairPolling();
+        pairStatus.className = "status-line err";
+        pairStatus.textContent = "Hata: " + (err && err.message ? err.message : "Eşleştirme başarısız");
+      }
+    }, 1500);
+  } catch (err) {
+    if (regenBtn) regenBtn.disabled = false;
+    qrBox.innerHTML = '<span class="qr-placeholder">QR oluşturulamadı</span>';
+    pairStatus.className = "status-line err";
+    pairStatus.textContent = "Bağlantı hatası (" + (err && err.message ? err.message : "tekrar deneyin") + ")";
   }
 }
 
@@ -1159,7 +1701,7 @@ async function tryAutoUnlockFromHash() {
     if (!lanAuthToken && EXPECTED_FP && EXPECTED_FP !== "LOCKED") {
       lanAuthToken = await deriveLanAuthToken(EXPECTED_FP);
     }
-    return;
+    return false;
   }
   const params = new URLSearchParams(rawHash);
   const keyParam = (params.get("key") || "").trim();
@@ -1179,15 +1721,17 @@ async function tryAutoUnlockFromHash() {
     if (!lanAuthToken && EXPECTED_FP && EXPECTED_FP !== "LOCKED") {
       lanAuthToken = await deriveLanAuthToken(EXPECTED_FP);
     }
-    return;
+    return false;
   }
 
   const statusEl = document.getElementById("unlockStatus");
   const btn = document.getElementById("unlockBtn");
   try {
-    btn.disabled = true;
-    statusEl.className = "status-line";
-    statusEl.textContent = "QR anahtarı doğrulanıyor...";
+    if (btn) btn.disabled = true;
+    if (statusEl) {
+      statusEl.className = "status-line";
+      statusEl.textContent = "QR anahtarı doğrulanıyor...";
+    }
 
     let derivedFp = "";
     if (keyParam.startsWith("v1.")) {
@@ -1200,23 +1744,31 @@ async function tryAutoUnlockFromHash() {
     }
 
     if (EXPECTED_FP && EXPECTED_FP !== "LOCKED" && derivedFp !== EXPECTED_FP) {
-      btn.disabled = false;
-      statusEl.className = "status-line err";
-      statusEl.textContent = "QR anahtarı bu kasayla uyuşmadı.";
-      return;
+      if (btn) btn.disabled = false;
+      if (statusEl) {
+        statusEl.className = "status-line err";
+        statusEl.textContent = "QR anahtarı bu kasayla uyuşmadı.";
+      }
+      return false;
     }
 
     if (!lanAuthToken) {
       lanAuthToken = await deriveLanAuthToken(derivedFp || EXPECTED_FP);
     }
 
-    statusEl.className = "status-line ok";
-    statusEl.textContent = "Kasa açıldı";
+    if (statusEl) {
+      statusEl.className = "status-line ok";
+      statusEl.textContent = "Kasa açıldı";
+    }
     await openUnlockedWorkspace();
+    return true;
   } catch (_) {
-    btn.disabled = false;
-    statusEl.className = "status-line err";
-    statusEl.textContent = "QR anahtarı okunamadı — 12 kelimeyle açabilirsiniz.";
+    if (btn) btn.disabled = false;
+    if (statusEl) {
+      statusEl.className = "status-line err";
+      statusEl.textContent = "QR anahtarı okunamadı — 12 kelimeyle açabilirsiniz.";
+    }
+    return false;
   }
 }
 
@@ -1259,12 +1811,16 @@ async function unlockVault() {
   }
 }
 
-window.addEventListener("DOMContentLoaded", () => {
-  tryAutoUnlockFromHash();
+window.addEventListener("DOMContentLoaded", async () => {
   setupPasteAndDropHandlers();
+  const autoUnlocked = await tryAutoUnlockFromHash();
+  if (!autoUnlocked) {
+    startWebPairSession();
+  }
 });
 
 window.addEventListener("beforeunload", () => {
+  stopWebPairPolling();
   if (pendingPastePreviewUrl) URL.revokeObjectURL(pendingPastePreviewUrl);
   attachmentObjectUrlCache.forEach(url => URL.revokeObjectURL(url));
   attachmentObjectUrlCache.clear();

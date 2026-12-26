@@ -573,6 +573,7 @@ fun NetNotApp(viewModel: NetNotViewModel) {
                                                 }
                                             },
                                             onRemovePeer = viewModel::removeSavedPeer,
+                                            onScanWebPairQr = viewModel::approveWebPairingQr,
                                             onCopyMessage = viewModel::showMessage,
                                             modifier = Modifier.weight(1f)
                                         )
