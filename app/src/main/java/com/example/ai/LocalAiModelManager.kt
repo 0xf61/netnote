@@ -406,9 +406,9 @@ class LocalAiModelManager(
         if (!file.exists() || file.length() < 64L * 1024L) {
             throw IllegalStateException("Dosya eksik veya çok küçük")
         }
-        val header = ByteArray(8)
+        val header = ByteArray(64)
         val readCount = file.inputStream().use { it.read(header) }
-        if (readCount < 4) throw IllegalStateException("Geçersiz model dosyası")
+        if (readCount < 8) throw IllegalStateException("Geçersiz model dosyası")
 
         when (format) {
             LocalAiModelFormat.GGUF -> {
@@ -418,11 +418,22 @@ class LocalAiModelManager(
                 }
             }
             LocalAiModelFormat.MEDIAPIPE_TASK -> {
-                // MediaPipe .task bundles are ZIP archives ("PK\x03\x04") or TFLite FlatBuffers ("TFL3" at offset 4)
-                val isZip = header[0] == 0x50.toByte() && header[1] == 0x4B.toByte()
-                val isTfl3 = readCount >= 8 && String(header, 4, 4, Charsets.US_ASCII) == "TFL3"
-                val isHtml = String(header, 0, 4, Charsets.US_ASCII).startsWith("<")
-                if (isHtml || (!isZip && !isTfl3) || file.length() < 1024L * 1024L) {
+                // MediaPipe .task bundles are ZIP/TFLite containers; some .task files (e.g. Gemma 3n) have a 4-byte prefix before "PK\x03\x04" or "TFL3".
+                val hasZipMagic = (0..(readCount - 4)).any { i ->
+                    header[i] == 0x50.toByte() &&
+                        header[i + 1] == 0x4B.toByte() &&
+                        header[i + 2] == 0x03.toByte() &&
+                        header[i + 3] == 0x04.toByte()
+                }
+                val hasTfl3Magic = (0..(readCount - 4)).any { i ->
+                    header[i] == 0x54.toByte() &&
+                        header[i + 1] == 0x46.toByte() &&
+                        header[i + 2] == 0x4C.toByte() &&
+                        header[i + 3] == 0x33.toByte()
+                }
+                val headText = String(header, 0, readCount.coerceAtMost(32), Charsets.US_ASCII).trimStart().lowercase()
+                val isHtml = headText.startsWith("<html") || headText.startsWith("<!doc")
+                if (isHtml || (!hasZipMagic && !hasTfl3Magic) || file.length() < 1024L * 1024L) {
                     throw IllegalStateException("Geçerli bir MediaPipe .task VLM dosyası doğrulanamadı")
                 }
             }
