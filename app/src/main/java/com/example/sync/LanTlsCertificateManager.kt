@@ -43,7 +43,7 @@ object LanTlsCertificateManager {
         val cachedIp = runCatching { if (ipFile.exists()) ipFile.readText().trim() else "" }.getOrDefault("")
         val normalizedIp = localIp.trim().ifBlank { "127.0.0.1" }
 
-        val keyStore = if (ksFile.exists() && cachedIp == normalizedIp) {
+        val keyStore = if (ksFile.exists()) {
             runCatching {
                 KeyStore.getInstance("PKCS12").apply {
                     FileInputStream(ksFile).use { load(it, KEYSTORE_PASS) }
@@ -59,6 +59,18 @@ object LanTlsCertificateManager {
         return SSLContext.getInstance("TLS").apply {
             init(kmf.keyManagers, null, SecureRandom())
         }
+    }
+
+    @Synchronized
+    fun getCertificateDerBytes(context: Context): ByteArray? {
+        val ksFile = File(context.filesDir, KEYSTORE_FILE)
+        if (!ksFile.exists()) return null
+        return runCatching {
+            val ks = KeyStore.getInstance("PKCS12").apply {
+                FileInputStream(ksFile).use { load(it, KEYSTORE_PASS) }
+            }
+            ks.getCertificate(KEY_ALIAS)?.encoded
+        }.getOrNull()
     }
 
     /**

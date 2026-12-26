@@ -814,6 +814,15 @@ class P2pLanSyncManager(
                     writeHttpResponse(output, "200 OK", "application/json; charset=utf-8", resp, allowedOrigin)
                 }
 
+                method == "GET" && path == "/api/v1/cert.crt" -> {
+                    val certBytes = LanTlsCertificateManager.getCertificateDerBytes(context.applicationContext)
+                    if (certBytes == null) {
+                        writeHttpResponse(output, "404 Not Found", "text/plain; charset=utf-8", "Certificate unavailable", allowedOrigin)
+                    } else {
+                        writeHttpBytesResponse(output, "200 OK", "application/x-x509-ca-cert", certBytes, allowedOrigin)
+                    }
+                }
+
                 method == "GET" && path == "/api/v1/events" -> {
                     handleSseEventsStream(socket, output, allowedOrigin)
                 }
